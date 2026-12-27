@@ -1,0 +1,48 @@
+/* Stable registers, tactile presses and directional disclosure. */
+:root{--rail-speed:235ms;--rail-ease:cubic-bezier(.2,.78,.2,1)}
+.desktop-rail-toggle svg{grid-area:1/1}
+.rail-toggle-compact,.shell[data-rail=compact] .rail-toggle-open{opacity:0}
+.shell[data-rail=compact] .rail-toggle-compact{opacity:1}
+.profile-popover{transform-origin:top right}
+.spin{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(min-width:861px) and (prefers-reduced-motion:no-preference){
+  .shell[data-rail-motion=true]{transition:grid-template-columns var(--rail-speed) var(--rail-ease)}
+  .shell[data-rail-motion=true] .sidebar :is(.rail-label,.brand-name,.rail-caption,.rail-status,.rail-time,.rail-user-text){
+    transition:opacity 135ms var(--rail-ease) 63ms,visibility 0s linear
+  }
+  .shell[data-rail=compact][data-rail-motion=true] .sidebar :is(.rail-label,.brand-name,.rail-caption,.rail-status,.rail-time,.rail-user-text){
+    transition:opacity 92ms var(--rail-ease),visibility 0s linear 100ms
+  }
+  .desktop-rail-toggle svg{transition:opacity 133ms var(--rail-ease)}
+}
+@media(max-width:860px) and (prefers-reduced-motion:no-preference){
+  .sidebar{transition:transform 225ms var(--rail-ease),visibility 225ms}
+}
+@media(prefers-reduced-motion:no-preference){
+  .button,.icon-button,.profile-control,.demo-selector button,.filter-drawer summary,.profile-popover button,.queue-row{
+    transition:transform 160ms var(--ease-out)
+  }
+  :is(.button,.icon-button,.profile-control,.demo-selector button,.filter-drawer summary,.profile-popover button):active:not(:disabled,:focus-visible){transform:scale(.97)}
+  .queue-row:active:not(:focus-visible){transform:scale(.99)}
+  .profile-popover,.dialog,.toast{transition:opacity 200ms var(--ease-out),transform 200ms var(--ease-out)}
+  @starting-style{
+    .profile-popover{opacity:0;transform:scale(.96)}
+    .dialog{opacity:0;transform:translateX(16px)}
+    .toast{opacity:0;transform:translateY(8px)}
+  }
+}
+@media(hover:hover) and (pointer:fine){
+  .queue-row:hover,.sidebar nav button:not(.active):hover,.tabs button:not(.selected):hover{box-shadow:var(--control);color:var(--ink)}
+  .button:not(:disabled):hover,.icon-button:not(:disabled):hover,.demo-selector button:not(:disabled):hover,.profile-control:hover{background-color:#efefef}
+  .button.primary:not(:disabled):hover{background-color:#353535}
+  .records tbody tr:hover td{background-color:#00000006}
+  .text-button:hover,.link-button:hover,.doc-button:hover strong{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px}
+  .check-row:hover,.trace button:hover{background:#ffffff4d}
+}
+:is(.secondary,.icon-button,.demo-selector button,.profile-control,.profile-popover button,.queue-row,.trace button,.filter-drawer summary,.tabs button,.sidebar nav button):active:not(:disabled){
+  box-shadow:var(--inset);background:var(--surface)
+}
+.button.primary:active:not(:disabled){box-shadow:inset 3px 4px 7px #0009,inset -2px -2px 6px #fff2}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+@media print{.rail-hint{display:none}}

@@ -1,0 +1,16 @@
+project_id = "scrap-godown-mill"
+
+[auth]
+enabled = true
+enable_signup = false
+site_url = "http://localhost:5173"
+
+[auth.email]
+enable_signup = false
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[functions.invite-staff]
+verify_jwt = false

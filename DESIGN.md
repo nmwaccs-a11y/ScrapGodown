@@ -1,0 +1,25 @@
+# Scrap Godown & Mill
+
+The workspace takes its visual cues from a bench scale. A single molded face carries the weight readings. The six material stages have their own illustrated symbols. A separate card for each reading would make it harder to follow the sequence and would crowd the small screen.
+
+```
+Desktop                         Phone
+rail | title          actions   menu   page    user
+     | balances in six columns  title and actions
+     | queues | register        balances in two rows
+     |        |                 queues then register
+```
+
+Use Manrope Variable throughout, with tabular weights aligned right in tables. Use sentence case and keep units beside values. Titles and field labels align left. The chamber below a title contains the register, summary or form that belongs to that task.
+
+The molded surface is #e9e9e9, light comes from #ffffff above left, shade is #c6c6c6 below right. Use #222222 for ink and primary controls and #565656 for secondary text. Raise panels and buttons. Recess fields and selected items. Pair depth with text, focus outlines and distinct state symbols. Keep print, PDF and QR output high contrast on white.
+
+Keep weights still. Use brief press feedback and a directional sheet entrance, with reduced motion support. Preserve keyboard access, the remembered desktop rail and the separate mobile drawer.
+
+## Design references
+
+- [Neumorphism](https://github.com/sickn33/agentic-awesome-skills/blob/main/skills/design-it/neumorphism/SKILL.md) from Agentic Awesome Skills, CC BY 4.0. Adapted the single-surface lighting and pressed states for a grayscale workspace.
+- [Emil Kowalski](https://github.com/emilkowalski/skills/tree/main/skills/emil-design-eng) for control feedback and motion.
+- [Taste](https://github.com/Leonxlnx/taste-skill/tree/main/skills/taste-skill) for dashboard structure and responsive checks.
+- [Anthropic](https://github.com/anthropics/skills/tree/main/skills/frontend-design) for visual direction and type.
+
