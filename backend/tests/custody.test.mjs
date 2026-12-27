@@ -1,0 +1,288 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { openDatabase } from './support/database.mjs';
+import { asStaff, clean, command, fixtures, mill, mixed, seedStaff, supplier } from '../scripts/fixtures.mjs';
+
+let db;
+const chain={};
+const execute=(text,args=[])=>db.query(text,args);
+const operate=(role,op,body,key)=>command(db,role,op,body,key);
+const readAs=(role,text,args=[])=>asStaff(db,role,async tx=>(await tx.query(text,args)).rows);
+const load=async id=>(await execute('select * from public.documents where id=$1',[id])).rows[0];
+const weight=async (account,lot)=>Number((await execute(
+  'select coalesce(sum(kg),0) kg from public.lot_balances where account=$1 and ($2::uuid is null or lot_id=$2)',[account,lot??null]
+)).rows[0].kg);
+const unload=(extra={},role='unloader')=>operate(role,'unload',{supplier_id:supplier,scrap_type_id:clean,gross:'1',tare:'0',...extra});
+const edit=(source_id,tare)=>({source_id,supplier_id:supplier,scrap_type_id:clean,gross:'12',tare,reason:'Rechecked scale entry'});
+
+before(async()=>{db=await openDatabase();});
+after(async()=>{await db?.close();});
+
+test('pre-tare and zero tare get sequential slips, and another unloader can sign finalization',async()=>{
+  await assert.rejects(unload({tare:undefined}),/Confirm saving/);
+  await assert.rejects(unload({tare:'1'}),/less than gross/);
+  chain.first=await unload({gross:'50'});
+  chain.second=await unload({gross:'55',tare:undefined,scrap_type_id:mixed,confirm_pre_tare:true});
+  assert.match(chain.first.number,/^SCR-\d{4}-0001$/);
+  assert.match(chain.second.number,/^SCR-\d{4}-0002$/);
+  assert.equal((await load(chain.first.id)).data.tare,0);
+  assert.equal((await load(chain.second.id)).data.net,null);
+  assert.equal(await weight('scrap'),50);
+  assert.equal((await readAs('admin','select gross from public.untared_loads')).length,1);
+  const final=await operate('unloader2','finalize',{source_id:chain.second.id,tare:'5'});
+  assert.equal(final.number,chain.second.number);
+  assert.equal((await readAs('admin','select * from public.untared_loads')).length,0);
+  const versions=await readAs('unloader','select * from public.slip_versions where slip_id=$1 order by version',[chain.second.id]);
+  assert.deepEqual(versions.map(v=>v.payload.status),['pre_tare','final']);
+  assert.equal(versions[1].payload.generated_by_id,fixtures.unloader.id);
+  assert.equal(versions[1].payload.finalized_by_id,fixtures.unloader2.id);
+  assert.ok(versions[1].payload.finalized_at);
+  assert.equal(await weight('scrap'),100);
+  for(const [version,status] of [[versions[0],'superseded'],[versions[1],'verified']]){
+    const [row]=await readAs('unloader','select public.verify_slip($1,$2,$3) result',[version.slip_id,version.version,version.seal]);
+    assert.equal(row.result,status);
+  }
+  const [invalid]=await readAs('unloader','select public.verify_slip($1,2,$2) result',[chain.second.id,'BAD-SEAL']);
+  assert.equal(invalid.result,'invalid');
+});
+
+test('furnace charge and weighing are separate; a racing duplicate charge is rejected',async()=>{
+  const body={slip_ids:[chain.first.id,chain.second.id]};
+  const keys=[crypto.randomUUID(),crypto.randomUUID()];
+  const race=await Promise.allSettled(keys.map(key=>operate('admin','charge',body,key)));
+  const success=race.findIndex(result=>result.status==='fulfilled');
+  assert.equal(race.filter(result=>result.status==='fulfilled').length,1);
+  assert.match(race.find(result=>result.status==='rejected').reason.message,/already charged/);
+  chain.batch=race[success].value;
+  assert.deepEqual(await operate('admin','charge',body,keys[success]),chain.batch);
+  assert.match(chain.batch.number,/^MLT-\d{4}-0001$/);
+  assert.equal((await load(chain.first.id)).status,'melting');
+  assert.equal(await weight('furnace_scrap'),100);
+  assert.equal(await weight('godown_danda'),0);
+  assert.equal(await weight('mill_danda'),0);
+  const batch=await load(chain.batch.id);
+  assert.deepEqual(batch.data.items.map(item=>item.loss_pct),[3,7]);
+  assert.equal(batch.data.expected_loss,5);
+  assert.equal(batch.data.expected_danda,95);
+  await assert.rejects(operate('admin','issue',{source_id:batch.id,mill_id:mill,reference:'TRK-01'}),/Danda-ready/);
+  await operate('admin','master',{source_id:mixed,table:'scrap_types',name:'Mixed copper scrap',loss_pct:'12',active:true,description:'Updated trial rate'});
+  await operate('admin','weigh',{source_id:batch.id,actual_danda:'95'});
+  assert.equal((await load(chain.first.id)).status,'melted');
+  assert.equal((await load(chain.batch.id)).status,'danda_ready');
+  assert.equal((await load(chain.batch.id)).data.yield_variance,0);
+  assert.equal(await weight('furnace_scrap'),0);
+  assert.equal(await weight('melted_scrap'),100);
+  assert.equal(await weight('godown_danda'),95);
+  assert.equal(await weight('melting_loss'),5);
+});
+
+test('Admin handles direct returns and partial drawings, ending with 90 kg finished wire',async()=>{
+  await operate('admin','master',{table:'mills',source_id:mill,name:'Demo Rolling Mill',active:true,rolling_wastage_pct:'4'});
+  await operate('unloader','issue',{source_id:chain.batch.id,mill_id:mill,reference:'TRK-001'});
+  await operate('admin','master',{table:'mills',source_id:mill,name:'Demo Rolling Mill',active:true,rolling_wastage_pct:'7'});
+  assert.equal((await load(chain.batch.id)).status,'sent_to_mill');
+  assert.equal(await weight('godown_danda'),0);
+  assert.equal(await weight('mill_danda'),95);
+  const ret=(gross,tare,rolling_loss)=>operate('unloader','return_sarya',{source_id:chain.batch.id,gross,tare,rolling_loss,reference:'TRK-002'});
+  const first=await ret('64','2','1');
+  assert.equal(await weight('mill_danda',chain.batch.id),32);
+  assert.equal((await load(chain.batch.id)).status,'partial_return');
+  await assert.rejects(ret('32','0','1'),/exceed outstanding Danda/);
+  const second=await ret('32','2','2');
+  assert.equal((await load(chain.batch.id)).status,'returned');
+  const ledger=(await readAs('admin',"select entry,kg,batch_kg from public.running_ledger where account='mill_danda' order by id"));
+  assert.deepEqual(ledger.map(row=>row.entry),['Danda dispatched','Net Sarya returned','Rolling loss accounted','Net Sarya returned','Rolling loss accounted']);
+  assert.deepEqual(ledger.map(row=>Number(row.batch_kg)),[95,33,32,2,0]);
+  assert.equal(await weight('godown_sarya'),92);
+  const draw=(source_id,input_kg,net)=>operate('unloader','draw',{source_id,input_kg,net});
+  await assert.rejects(draw(first.id,'1','0'),/greater than zero/);
+  await assert.rejects(draw(first.id,'1','2'),/cannot exceed/);
+  await draw(first.id,'42','40');
+  await assert.rejects(draw(first.id,'21','21'),/Insufficient returned Sarya/);
+  await draw(first.id,'20','20');
+  await draw(second.id,'30','30');
+  assert.deepEqual(await Promise.all(['scrap','godown_danda','mill_danda','godown_sarya','finished_wire','melting_loss','rolling_loss','drawing_loss'].map(a=>weight(a))),
+    [0,0,0,0,90,5,3,2]);
+  const [summary]=await readAs('unloader','select intake_kg,work_in_progress_kg,finished_kg,difference_kg from public.reconciliation');
+  assert.deepEqual(Object.values(summary).map(Number),[100,0,90,0]);
+  const [production]=await readAs('unloader','select * from public.production_totals');
+  assert.deepEqual(Object.values(production).map(Number),[100,95,95,92,90]);
+  assert.equal((await readAs('admin',"select count(*)::int count from public.documents where kind='draw' and status='finished'"))[0].count,3);
+});
+
+test('both roles can read date-range mill and party ledgers while payments are unavailable',async()=>{
+  const issue=(await execute("select * from public.documents where kind='issue' and mill_id=$1",[mill])).rows[0];
+  const day=new Date(new Date(issue.occurred_at).getTime()+5*3600_000).toISOString().slice(0,10);
+  const next=new Date(Date.parse(day)+86400_000).toISOString().slice(0,10);
+  const ledger=async (role,kind,id,from=day,through=day)=>(await readAs(role,
+    'select public.ledger_report($1,$2,$3,$4) as report',[kind,id,from,through]))[0].report;
+  const millReport=await ledger('unloader','mill',mill);
+  assert.deepEqual(millReport,await ledger('admin','mill',mill));
+  assert.deepEqual(millReport.summary,{opening:0,danda:95,sarya:92,wastage:3,closing:0});
+  assert.equal(millReport.rolling_wastage_pct,7);
+  assert.deepEqual(millReport.rows.map(row=>row.balance),[95,32,0]);
+  assert.equal(millReport.rows[0].wastage_pct,4);
+  assert.equal(millReport.rows[0].expected,3.8);
+  assert.deepEqual((await ledger('unloader','mill',mill,next,next)).rows,[]);
+  const partyReport=await ledger('unloader','supplier',supplier);
+  assert.equal(partyReport.summary.tared,100);
+  assert.equal(partyReport.summary.melted,100);
+  assert.equal(partyReport.rows.filter(row=>row.kind==='batch').length,1);
+  await assert.rejects(ledger('unloader','mill',mill,next,day),/date range/);
+  await assert.rejects(operate('admin','post_slip',{source_id:chain.first.id,rate_pkr:'1'}),/unavailable for this role/);
+  await assert.rejects(readAs('admin','select * from custody_private.slip_postings'),/permission denied/);
+});
+
+test('Karachi dates include opening outstanding and matching party movements',async()=>{
+  const otherMill='30000000-0000-4000-8000-000000000002';
+  const party=await operate('admin','master',{table:'parties',name:'Trial yard',active:true});
+  const slip=await unload({gross:'10',party_id:party.id,occurred_at:'2026-02-01T17:00:00Z'},'admin');
+  const batch=await operate('unloader','charge',{slip_ids:[slip.id],occurred_at:'2026-02-01T18:00:00Z'});
+  await operate('unloader','weigh',{source_id:batch.id,actual_danda:'10',occurred_at:'2026-02-01T18:20:00Z'});
+  await operate('unloader','issue',{source_id:batch.id,mill_id:otherMill,reference:'TRK-099',occurred_at:'2026-02-01T18:59:59Z'});
+  await operate('unloader','return_sarya',{source_id:batch.id,gross:'6',tare:'0',rolling_loss:'1',reference:'TRK-100',occurred_at:'2026-02-01T19:00:00Z'});
+  const [result]=await readAs('unloader',"select public.ledger_report('mill',$1,'2026-02-02','2026-02-02') as report",[otherMill]);
+  assert.deepEqual(result.report.summary,{opening:10,danda:0,sarya:6,wastage:1,closing:3});
+  assert.equal(result.report.rows[0].balance,3);
+  const [partyResult]=await readAs('unloader',"select public.ledger_report('party',$1,'2026-02-01','2026-02-02') as report",[party.id]);
+  assert.equal(partyResult.report.summary.charged,10);
+  assert.equal(partyResult.report.summary.melted,10);
+  assert.equal(partyResult.report.rows.filter(row=>row.kind==='sarya').length,1);
+});
+
+test('same-number correction records old and new values only while still in Godown',async()=>{
+  const original=await unload({gross:'12',tare:'2'});
+  const corrected=await operate('unloader','correct_slip',edit(original.id,'1'));
+  assert.equal(original.number,corrected.number);
+  assert.equal(await weight('scrap',original.id),11);
+  const [event]=await readAs('admin',"select actor,details from public.audit where target_id=$1 and action='correct_slip'",[original.id]);
+  assert.equal(event.actor,fixtures.unloader.id);
+  assert.equal(event.details.before.values.net,10);
+  assert.equal(event.details.after.values.net,11);
+  const [version]=await readAs('unloader','select payload from public.slip_versions where slip_id=$1 and version=2',[original.id]);
+  assert.equal(version.payload.generated_by_id,fixtures.unloader.id);
+  assert.equal(version.payload.signed_by_id,fixtures.unloader.id);
+  await operate('unloader','charge',{slip_ids:[original.id]});
+  await assert.rejects(operate('admin','correct_slip',edit(original.id,'0')),/Only a final slip/);
+  await assert.rejects(operate('admin','correct_slip',edit(chain.second.id,'0')),/Only a final slip/);
+  assert.equal((await load(original.id)).status,'melting');
+});
+
+test('only two application roles exist, writes stay in RPCs, and evidence remains scoped',async()=>{
+  const [roles]=await execute("select enum_range(null::public.staff_role)::text roles").then(result=>result.rows);
+  assert.equal(roles.roles,'{admin,unloader}');
+  for(const body of [
+    {table:'mills',name:'New mill',active:true},{table:'parties',name:'New party',active:true},
+    {table:'suppliers',name:'New supplier',active:true},{table:'staff',source_id:fixtures.unloader.id,name:'Promote',role:'admin',active:true},
+    {table:'scrap_types',source_id:clean,name:'Changed type',loss_pct:'1',active:true},
+    {table:'mills',source_id:mill,name:'Changed mill',rolling_wastage_pct:'1',active:true},
+  ]) await assert.rejects(operate('unloader','master',body),/Only Admin/);
+  await operate('unloader','master',{table:'mills',source_id:mill,name:'Demo Rolling Mill',active:true});
+  assert.equal(Number((await readAs('unloader','select rolling_wastage_pct from public.mills where id=$1',[mill]))[0].rolling_wastage_pct),7);
+  await assert.rejects(operate('admin','receive',{}),/unavailable for this role/);
+  assert.ok((await readAs('unloader','select distinct kind from public.documents')).some(row=>row.kind==='draw'));
+  await assert.rejects(readAs('unloader','delete from public.documents'),/permission denied/);
+  await assert.rejects(readAs('admin','select * from custody_private.signing_keys'),/permission denied/);
+  await assert.rejects(readAs('90000000-0000-4000-8000-000000000001','insert into custody_private.slip_postings default values'),/permission denied/);
+  const key=crypto.randomUUID();
+  const path=fixtures.admin.id+'/'+key+'/0.jpg';
+  await assert.rejects(readAs('unloader',"insert into storage.objects(bucket_id,name) values('custody-evidence',$1)",[path]),/row-level security/);
+  await readAs('admin',"insert into storage.objects(bucket_id,name) values('custody-evidence',$1)",[path]);
+  assert.equal((await readAs('unloader','select name from storage.objects where name=$1',[path])).length,0);
+  const slip=await unload({gross:'5'});
+  const batch=await operate('admin','charge',{slip_ids:[slip.id]});
+  await operate('admin','weigh',{source_id:batch.id,actual_danda:'4',photos:[path]},key);
+  assert.equal((await readAs('admin','select name from storage.objects where name=$1',[path])).length,1);
+  assert.equal((await readAs('unloader','select name from storage.objects where name=$1',[path])).length,1);
+});
+
+
+const operationReport=async(kind,from,through,account=null,millId=null,batch=null,role='unloader')=>
+  (await readAs(role,'select public.operation_report($1,$2,$3,$4,$5,$6) report',[kind,from,through,account,millId,batch]))[0].report;
+
+test('handoffs reject reversed dates atomically and preserve the available quantity',async()=>{
+  const time=h=>'2025-02-01T'+h+':00:00Z';
+  const slip=await unload({occurred_at:time('09'),gross:'50'});
+  const charge=hour=>operate('unloader','charge',{slip_ids:[slip.id],occurred_at:time(hour)});
+  await assert.rejects(charge('08'),/cannot be before/);
+  assert.equal(await weight('scrap',slip.id),50);
+  const batch=await charge('10');
+  const run=(op,h,data)=>operate('unloader',op,{source_id:batch.id,occurred_at:time(h),...data});
+  await assert.rejects(run('weigh','09',{actual_danda:'46'}),/cannot be before/);
+  await run('weigh','11',{actual_danda:'46'});
+  const dispatch={mill_id:mill,reference:'V1'};
+  await assert.rejects(run('issue','10',dispatch),/cannot be before/);
+  await run('issue','12',dispatch);
+  const receipt={gross:'12',tare:'2',rolling_loss:'1',reference:'V2'};
+  await assert.rejects(run('return_sarya','11',receipt),/before dispatch/);
+  const late=await run('return_sarya','15',receipt);
+  await run('return_sarya','13',{...receipt,gross:'22'});
+  const draw=h=>operate('unloader','draw',{source_id:late.id,input_kg:'8',net:'7.999',occurred_at:time(h)});
+  await assert.rejects(draw('14'),/cannot be before/);
+  await draw('16');
+  assert.equal(await weight('godown_sarya',late.id),2);
+  const day='2025-02-01';
+  const movements=await operationReport('movements',day,day,null,mill,batch.id);
+  assert.deepEqual(movements.summary,{opening:0,danda:46,sarya:30,wastage:2,closing:14});
+  assert.deepEqual(movements.rows.map(r=>r.batch_kg),[46,26,25,15,14]);
+  const [ledger]=await readAs('admin',"select public.ledger_report('mill',$1,$2,$2) as report",[mill,day]);
+  assert.deepEqual(movements.summary,ledger.report.summary);
+  const production=await operationReport('production',day,day);
+  assert.deepEqual(production.summary,{melted:50,produced:46,dispatched:46,received:30,drawn:7.999});
+  assert.equal(production.rows.length,5);
+  const reconciliation=await operationReport('reconcile',day,day);
+  assert.deepEqual(reconciliation.summary,{opening:0,intake:50,closing:36,wire:7.999,melting:4,rolling:2,drawing:0.001,difference:0});
+  assert.deepEqual((await operationReport('losses',day,day)).summary,{melting_loss:4,rolling_loss:2,drawing_loss:0.001});
+  assert.deepEqual((await operationReport('godown',day,day,'godown_sarya')).summary,{godown_sarya:22});
+});
+
+test('operating reports carry balances across PKT midnight, include corrections and isolate pending loads',async()=>{
+  const day='2026-02-02';
+  const rec=await operationReport('reconcile',day,day);
+  assert.equal(rec.summary.opening,46);
+  assert.equal(rec.summary.closing,45);
+  assert.equal(rec.summary.rolling,1);
+  assert.equal(rec.summary.difference,0);
+  assert.equal(rec.rows.find(row=>row.account==='mill_danda').removed,7);
+  const other='30000000-0000-4000-8000-000000000002';
+  const moves=await operationReport('movements',day,day,null,other);
+  assert.deepEqual(moves.summary,{opening:10,danda:0,sarya:6,wastage:1,closing:3});
+  const date='2024-01-01',occurred_at=date+'T00:00:00Z';
+  const pending=await unload({occurred_at,gross:'120',tare:undefined,confirm_pre_tare:true});
+  const final=await unload({occurred_at,gross:'12'});
+  await operate('admin','correct_slip',edit(final.id,'2'));
+  assert.deepEqual((await operationReport('slips',date,date)).summary,{gross:132,tare:2,pending:120,net:10});
+  assert.equal((await operationReport('untared',date,date)).rows[0].id,pending.id);
+  assert.equal((await operationReport('reconcile',date,date)).summary.intake,10);
+  assert.equal((await operationReport('godown',null,date)).summary.scrap,10);
+  await assert.rejects(operationReport('production',day,date),/date range/);
+  await assert.rejects(operationReport('godown',null,date,'rolling_loss'),/valid account/);
+  await assert.rejects(operationReport('godown',null,date,null,null,null,crypto.randomUUID()),/Staff access/);
+  for(const kind of ['production','slips','untared','godown','movements','losses','reconcile']){
+    const report=await operationReport(kind,null,'2100-01-01');
+    assert.deepEqual(report,await operationReport(kind,null,'2100-01-01',null,null,null,'admin'));
+    assert.ok(report.rows.length>0);
+  }
+});
+
+test('mixed batches match one source for combined filters and keep shared output distinct',async()=>{
+  const otherSupplier='10000000-0000-4000-8000-000000000002';
+  const day='2023-11-01',occurred_at=day+'T11:00:00Z';
+  const a=await unload({occurred_at,gross:'20'});
+  const b=await unload({occurred_at,gross:'30',supplier_id:otherSupplier,scrap_type_id:mixed});
+  const batch=await operate('unloader','charge',{occurred_at,slip_ids:[a.id,b.id]});
+  const weighed=await operate('admin','weigh',{occurred_at,source_id:batch.id,actual_danda:'48'});
+  await operate('unloader','issue',{occurred_at,source_id:batch.id,reference:'MIX',mill_id:mill});
+  await operate('admin','return_sarya',{occurred_at,source_id:batch.id,reference:'MIX',gross:'49',tare:'2',rolling_loss:'1'});
+  const search=type=>readAs('unloader',"select id from public.search_documents(p_kind=>'weigh',p_supplier=>$1,p_type=>$2,p_mill=>$3)",[supplier,type,mill]);
+  assert.ok((await search(clean)).some(row=>row.id===weighed.id));
+  assert.ok(!(await search(mixed)).some(row=>row.id===weighed.id));
+  const [{report}]=await readAs('unloader',"select public.ledger_report('supplier',$1,$2,$2) report",[supplier,day]);
+  assert.deepEqual(report.summary,{unloaded:20,tared:20,charged:20,melted:20});
+  assert.equal(report.rows[0].batch,batch.number);
+  assert.equal(report.rows[0].gross,20);
+  assert.equal(report.rows.filter(row=>row.kind==='weigh').length,1);
+  assert.equal(report.rows.at(-1).mill,'Demo Rolling Mill');
+  assert.equal(report.rows.at(-1).loss,1);
+  assert.equal(report.rows.at(-1).kg,47);
+});

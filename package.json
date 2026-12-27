@@ -1,35 +1,12 @@
 {
-  "name": "scrap-godown-mill",
+  "name": "scrap-godown",
   "private": true,
-  "type": "module",
+  "description": "Convenience scripts only. The backend and frontend install, test and deploy independently.",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "test": "node --test",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@electric-sql/pglite": "^0.5.0",
-    "@fontsource-variable/manrope": "^6.0.0",
-    "@supabase/supabase-js": "^2",
-    "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.9",
-    "lucide-react": "^0.468.0",
-    "qrcode": "^1",
-    "react": "^19",
-    "react-dom": "^19",
-    "zod": "^4"
-  },
-  "devDependencies": {
-    "@tailwindcss/vite": "^4",
-    "@types/node": "^22",
-    "@types/qrcode": "^1",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "@vitejs/plugin-react": "^4",
-    "pg": "^8",
-    "tailwindcss": "^4",
-    "typescript": "^5",
-    "vite": "^6"
+    "install:all": "npm --prefix backend ci && npm --prefix frontend ci",
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "test": "npm --prefix backend test && npm --prefix frontend test && npm run test:integration",
+    "test:integration": "node --test integration/*.test.mjs"
   }
 }
