@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, ExternalLink, Printer, Share2, ShieldCheck, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useFocusSurface } from './ui-focus';
-import { SlipPaper, slipPng, slipState } from './slip';
+import { SlipPaper, slipPng, slipState, slipText } from './slip';
 import { displayKg, errorMessage, kindNames, pkStamp, statusNames } from './model';
 import type { Backend, Doc, Link, Version } from './model';
 
@@ -25,6 +25,7 @@ const labels: Record<string, string> = {
   rolling_loss:'Actual rolling wastage',expected_rolling_loss:'Expected rolling wastage',rolling_wastage_pct:'Expected rolling wastage (%)',drawing_loss:'Drawing loss',scrap_type:'Scrap type',source_number:'Source document',reference:'Vehicle number',
 };
 export type SlipScan = { version:number; seal:string; details:string|null };
+// Slips printed before the QR held plain text carry a link with these details.
 function encodedDetails(version:Version) {
   const payload=version.payload;
   const fields:Record<string,string>={
@@ -37,15 +38,6 @@ function encodedDetails(version:Version) {
   const bytes=new TextEncoder().encode(JSON.stringify(fields));
   return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 }
-const slipUrl = (version: Version) => {
-  const url = new URL(window.location.pathname, window.location.origin);
-  url.searchParams.set('slip',version.slip_id);
-  url.searchParams.set('version',String(version.version));
-  url.searchParams.set('seal',version.seal);
-  url.searchParams.set('data',encodedDetails(version));
-  return url.toString();
-};
-
 export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, closing=false, swapped=false }:
   { api: Backend; doc: Doc; closing?: boolean; swapped?: boolean; onClose: () => void; onOpen: (id: string) => void;
     onAction: (operation:string) => void; scan?: SlipScan }) {
@@ -84,7 +76,7 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
     if (!version || !seal) return;
     let alive = true;
     setQr(''); setVerification('Checking signature…');
-    QRCode.toDataURL(slipUrl(version),{width:720,margin:4,errorCorrectionLevel:'M'})
+    QRCode.toDataURL(slipText(version),{width:720,margin:4,errorCorrectionLevel:'M'})
       .then(url=>{if(alive)setQr(url);}).catch(()=>{if(alive)setError('QR generation failed.');});
     api.rpc<string>('verify_slip',{p_id:doc.id,p_version:scanned?scan.version:version.version,p_seal:seal})
       .then(value=>{if(alive)setVerification(value!=='invalid'&&mismatch?'The QR details do not match the signed slip.':
@@ -109,10 +101,10 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
     try {
       const file=await makePng();
       if (navigator.canShare?.({files:[file]})) {
-        await navigator.share({files:[file],title:doc.number,text:slipUrl(version)});
+        await navigator.share({files:[file],title:doc.number,text:slipText(version)});
       } else {
         download(file);
-        const url='https://wa.me/?text='+encodeURIComponent(doc.number+' · '+slipUrl(version));
+        const url='https://wa.me/?text='+encodeURIComponent(slipText(version));
         if (popup) popup.location.href=url;
         else window.open(url,'_blank','noopener,noreferrer');
         setImage('The PNG was downloaded. Attach it in WhatsApp to share the slip image.');

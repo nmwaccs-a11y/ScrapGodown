@@ -8,7 +8,7 @@ React and Vite web app. It talks to the [backend](../backend/README.md) only thr
 2. Run `npm ci`, then `npm run build`.
 3. Deploy `dist/` to an HTTPS host. On Vercel, the repository's `vercel.json` already builds this folder. Any other host that builds from the repository needs its root directory set to `frontend`.
 
-The host's origin must match `CUSTODY_APP_ORIGIN` and the Auth URLs in the backend settings. Use that origin when sharing slip QR codes so staff can verify them from another device.
+The host's origin must match `CUSTODY_APP_ORIGIN` and the Auth URLs in the backend settings. Slip QR codes hold the slip details as plain text and no link. To confirm a slip is genuine, open its number in the app and compare the seal. Older slips carry a link, which still opens the app.
 
 Without those two variables, `npm run dev` starts the synthetic demo. The demo is the only code that reads files from `../backend`, and connected builds leave it out.
 

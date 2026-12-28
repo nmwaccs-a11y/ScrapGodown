@@ -23,13 +23,23 @@ function contents(version: Version) {
   };
 }
 
+/** The QR holds the slip itself, not a link, so any phone reads it without the app, a sign-in or a connection. */
+export function slipText(version: Version) {
+  const slip=contents(version);
+  // Blank lines group the text. Every character saved makes the printed squares larger.
+  return ['SCRAP GODOWN & MILL',slip.kind,'',
+    'Slip: '+slip.number,'Date: '+slip.date.replace(' · ',', '),...slip.parties.map(([label,value])=>label+': '+value.replace(/\s+/g,' ')),'',
+    ...slip.weights.map(({label,value,empty})=>label+': '+(empty?'pending':value+' kg')),'',
+    'Status: '+slip.state,'Version '+version.version+', seal '+version.seal].join('\n');
+}
+
 export function SlipPaper({version,qr}:{version:Version;qr:string}) {
   const slip=contents(version);
   return <div className="slip-paper" id="print-slip">
     <header className="slip-head"><div className="slip-brand"><span className="slip-mark" aria-hidden="true"><Boxes size={20} strokeWidth={1.7}/></span>Scrap Godown &amp; Mill</div>
       <strong className="slip-state" data-pending={slip.pending||undefined}>{slip.pending?<Clock3 size={14} aria-hidden="true"/>:<Check size={14} strokeWidth={2.6} aria-hidden="true"/>}{slip.state}</strong></header>
     <div className="slip-title"><div><p>{slip.kind}</p><h3>{slip.number}</h3><p>{slip.date}</p></div>
-      <div className="slip-qr">{qr&&<img src={qr} alt="Slip verification QR"/>}<code>{version.seal}</code></div></div>
+      <div className="slip-qr">{qr&&<img src={qr} alt="QR code with the slip details as text"/>}<code>{version.seal}</code></div></div>
     <dl className="slip-parties">{slip.parties.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     <dl className="slip-weights">{slip.weights.map(({key,label,value,empty})=><div key={key} data-weight={key} data-empty={empty||undefined}><dt>{label}</dt>
       <dd>{value}{!empty&&<small> kg</small>}</dd>
