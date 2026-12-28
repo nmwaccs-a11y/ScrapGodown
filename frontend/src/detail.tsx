@@ -119,7 +119,7 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
       if (!(e instanceof DOMException && e.name==='AbortError')) setError(errorMessage(e));
     }
   }
-  const canCorrect=doc.kind==='slip'&&doc.status==='final';
+  const canCorrect=doc.kind==='slip'&&['pre_tare','final'].includes(doc.status);
   const action=doc.kind==='slip'&&doc.status==='pre_tare'?'finalize':
     doc.kind==='batch'&&doc.status==='melting'?'weigh':
     doc.kind==='batch'&&doc.status==='danda_ready'?'issue':
@@ -165,7 +165,7 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
       {error && <div className="notice" role="alert">{error}</div>}
     </div>
     {(action||canCorrect)&&<footer className="dialog-foot"><div>
-      {canCorrect&&<button className="button secondary" onClick={()=>onAction('correct_slip')}>Correct final slip</button>}
+      {canCorrect&&<button className="button secondary" onClick={()=>onAction('correct_slip')}>Correct slip</button>}
       {action&&<button className="button primary" onClick={()=>onAction(action)}>{actionName[action]}</button>}
     </div></footer>}
   </section></div>;

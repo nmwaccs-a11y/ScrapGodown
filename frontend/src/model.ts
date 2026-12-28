@@ -37,6 +37,11 @@ export type Backend = {
 };
 
 export const roleNames: Record<Role, string> = { admin:'Admin', unloader:'Scrap Unloader' };
+/** The statuses each kind of document can have, in order. */
+export const kindStatuses: Record<Kind, string[]> = {
+  slip:['pre_tare','final','melting','melted'],batch:['melting','danda_ready','melted_no_danda','sent_to_mill','partial_return','returned'],
+  weigh:['weighed'],issue:['sent_to_mill','partial_return','returned'],sarya:['returned','used'],draw:['finished'],
+};
 export const kindNames: Record<Kind, string> = {
   slip:'Scrap slip',batch:'Furnace batch',weigh:'Danda weighing',issue:'Danda dispatch',sarya:'Sarya return',draw:'Wire drawing',
 };
@@ -61,7 +66,10 @@ export const pkInput = () => new Date(Date.now() + 5 * 3600_000).toISOString().s
 export const pkUtc = (value: string) => new Date(value + '+05:00').toISOString();
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export const weight = (zero = false) => z.string().trim().regex(/^\d{1,12}(\.\d{1,3})?$/, 'Enter kg to three decimal places')
-  .refine(value => zero || Number(value) > 0, 'Enter a weight greater than zero');
+export const weight = (label: string, zero = false) => {
+  const hint = 'Enter ' + label + ' in kg, such as 1200.5';
+  return z.string(hint).trim().regex(/^\d{1,12}(\.\d{1,3})?$/, hint)
+    .refine(value => zero || Number(value) > 0, 'Enter ' + label + ' above zero');
+};
 
 

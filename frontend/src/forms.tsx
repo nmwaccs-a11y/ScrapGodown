@@ -9,7 +9,7 @@ import type { Backend, Doc, Lot, Master, Profile, Result } from './model';
 
 export const operationLabels: Record<string,string> = {
   unload:'New scrap slip',finalize:'Finalize tare',charge:'Charge furnace',weigh:'Weigh Danda',issue:'Dispatch Danda',
-  return_sarya:'Record Sarya return',draw:'Draw Wire No. 8',correct_slip:'Correct final slip',
+  return_sarya:'Record Sarya return',draw:'Draw Wire No. 8',correct_slip:'Correct slip',
   master:'Edit master data',invite_staff:'Invite staff',first_admin:'First Admin access',
 };
 export type FormSpec = { operation:string; source?:Doc; master?:{ table:keyof MasterData; entry?:Master } };
@@ -39,25 +39,30 @@ const pickers:Record<string,{legend:string;empty:string;total:string}>={
   draw:{legend:'Returned Sarya lots',empty:'No returned Sarya is available.',total:'Total Sarya used'},
 };
 const pickLimit=100;
-const scope=z.string().uuid('Choose an available record');
+const choose=(label:string)=>z.string('Choose '+label).uuid('Choose '+label);
+const scope=choose('an available record');
 const reason=z.string().trim().min(5,'Enter a reason of at least five characters').max(1000);
 const required=(label:string)=>z.string().trim().min(1,'Enter '+label);
-const common={occurred_at:z.string().min(1),notes:z.string().max(1000)};
-const slip={...common,supplier_id:scope,scrap_type_id:scope,party_id:scope.optional(),gross:weight()};
-const optionalKg=z.union([z.literal(''),weight(true)]).optional().transform(v=>v||undefined);
+const common={occurred_at:z.string().min(1,'Choose the date and time'),notes:z.string().max(1000)};
+const slip={...common,supplier_id:choose('a supplier'),scrap_type_id:choose('a scrap type'),party_id:scope.optional(),gross:weight('the gross weight')};
+const percent=(label:string)=>z.string().trim().refine(v=>!v||/^\d{1,3}(\.\d{1,3})?$/.test(v)&&Number(v)<=100,'Enter '+label+' from 0 to 100').optional().transform(v=>v||undefined);
+// Checked after trimming, so a blank tare still means the slip has none yet.
+const blankOr=(label:string)=>z.string().trim().refine(v=>!v||weight(label,true).safeParse(v).success,'Enter '+label+' in kg, such as 1200.5').optional().transform(v=>v||undefined);
+const optionalTare=blankOr('the tare weight');
 const schemas:Record<string,z.ZodType>={
-  unload:z.object({...slip,tare:optionalKg,confirm_pre_tare:z.boolean()}),
-  finalize:z.object({source_id:scope,tare:weight(true)}),
-  correct_slip:z.object({...slip,source_id:scope,reason,tare:weight(true)}),
+  unload:z.object({...slip,tare:optionalTare,confirm_pre_tare:z.boolean()}),
+  finalize:z.object({source_id:choose('a pre-tare slip'),tare:weight('the tare weight',true)}),
+  correct_slip:z.object({...slip,source_id:scope,reason,tare:optionalTare}),
   charge:z.object({...common,slip_ids:z.array(scope).min(1,'Select at least one finalized slip').max(pickLimit)}),
-  weigh:z.object({...common,source_id:scope,actual_danda:weight(true)}),
-  issue:z.object({...common,source_ids:z.array(scope).min(1,'Select at least one Danda-ready batch').max(pickLimit),mill_id:scope,reference:required('a vehicle number').max(120)}),
-  return_sarya:z.object({...common,source_id:scope,gross:weight(true),tare:weight(true),
-    rolling_loss:optionalKg,reference:required('a vehicle number').max(120)}),
-  draw:z.object({...common,lots:z.array(z.object({id:scope,kg:weight()})).min(1,'Select at least one Sarya lot').max(pickLimit),net:weight()}),
+  weigh:z.object({...common,source_id:choose('a charged furnace batch'),actual_danda:weight('the weighed Danda',true)}),
+  issue:z.object({...common,source_ids:z.array(scope).min(1,'Select at least one Danda-ready batch').max(pickLimit),mill_id:choose('a rolling mill'),reference:required('a vehicle number').max(120)}),
+  return_sarya:z.object({...common,source_id:choose('a dispatched mill batch'),gross:weight('the gross weight',true),tare:weight('the tare weight',true),
+    rolling_loss:blankOr('the rolling wastage'),reference:required('a vehicle number').max(120)}),
+  draw:z.object({...common,lots:z.array(z.object({id:scope,kg:weight('the Sarya used from each lot')})).min(1,'Select at least one Sarya lot').max(pickLimit),net:weight('the Wire No. 8 produced')}),
   master:z.object({source_id:scope.optional(),table:z.enum(['staff','suppliers','parties','mills','scrap_types']),
-    name:required('a name').max(120),active:z.boolean(),loss_pct:optionalKg,rolling_wastage_pct:optionalKg,role:z.enum(['admin','unloader']).optional(),description:z.string().max(1000)}),
+    name:required('a name').max(120),active:z.boolean(),loss_pct:percent('the melting loss'),rolling_wastage_pct:percent('the rolling wastage'),role:z.enum(['admin','unloader']).optional(),description:z.string().max(1000)}),
 };
+const masterNames:Record<keyof MasterData,string>={suppliers:'supplier',parties:'other party',scrap_types:'scrap type',mills:'mill',staff:'staff user'};
 const takesPhotos=['unload','weigh','return_sarya','draw'];
 
 function PhotoPreview({file,onRemove}:{file:File;onRemove:()=>void}) {
@@ -107,6 +112,11 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const net=canPreviewNet?Number(relevantGross)-Number(form.tare):null;
   const expected=Number(currentDoc?.data.expected_danda);
   const actual=form.actual_danda?Number(form.actual_danda):null;
+  // What a return leaves at the mill, so a batch is not left open by mistake.
+  const outstanding=op==='return_sarya'?current?.total?.kg:undefined;
+  const unaccounted=outstanding==null||net==null?null:grams(Number(outstanding)-net);
+  const remaining=unaccounted==null?null:grams(unaccounted-(Number(form.rolling_loss)||0));
+  const preTare=editing&&source?.status==='pre_tare';
   const issuingMill=data.mills.find(mill=>mill.id===form.mill_id);
   const rollingPct=op==='issue'?issuingMill?.rolling_wastage_pct:currentDoc?.data.rolling_wastage_pct;
 
@@ -139,6 +149,8 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
       const over=op==='draw'&&picked.find(item=>Number(using(item))>available(item));
       if(over){setMessage(over.doc.number+' has only '+displayKg(available(over))+' kg of Sarya.');return;}
       const body=validation.data as Record<string,unknown>;
+      if(editing&&!preTare&&!body.tare){setMessage('Enter the tare weight in kg, such as 1200.5');return;}
+      if(preTare)delete body.tare;
       if(editing&&body.occurred_at===originalTime)delete body.occurred_at;
       if(body.occurred_at) {
         const stamp=Date.parse(String(body.occurred_at)+'+05:00');
@@ -186,7 +198,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
       {entries.map(entry=><option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>;
   return <div className="overlay" data-closing={closing||undefined} data-swap={swapped||undefined} inert={closing} onClick={()=>!saving&&onClose()}><section ref={dialogFocus} className="dialog operation-dialog" role="dialog" aria-modal="true" aria-labelledby="form-title" aria-busy={saving} tabIndex={-1} onClick={e=>e.stopPropagation()}>
     <header className="dialog-head"><div><h2 id="form-title">
-      {master?(master.entry?'Edit ':'Add ')+master.table.replace('_',' '):operationLabels[op]}</h2></div>
+      {master?(master.entry?'Edit ':'Add ')+masterNames[master.table]:operationLabels[op]}</h2></div>
       <button type="button" onClick={onClose} disabled={saving} className="icon-button" aria-label="Close form" data-initial-focus><X size={20}/></button></header>
     <form className="dialog-form" onSubmit={event=>{event.preventDefault();void save();}} noValidate>
       <fieldset disabled={saving||!!retry} className="dialog-body form-fields">
@@ -221,11 +233,15 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
         {op==='issue'&&select('Rolling mill','mill_id',data.mills.filter(item=>item.active))}
         {['issue','return_sarya'].includes(op)&&text('Vehicle number','reference','e.g. TRK-042')}
         {['unload','finalize','return_sarya','correct_slip'].includes(op)&&<div className="two-fields">
-          {op!=='finalize'?numeric('Gross weight','gross'):null}{numeric(op==='unload'?'Tare (optional)':'Tare weight','tare')}
+          {op!=='finalize'?numeric('Gross weight','gross'):null}{!preTare&&numeric(op==='unload'?'Tare (optional)':'Tare weight','tare')}
         </div>}
         {op==='return_sarya'&&numeric('Actual rolling wastage (optional)','rolling_loss')}
         {['issue','return_sarya'].includes(op)&&rollingPct!=null&&<div className="form-hint">Expected rolling wastage <strong>{displayKg(rollingPct)}%</strong></div>}
+        {op==='finalize'&&currentDoc&&<div className="form-hint">Gross weight <strong>{displayKg(currentDoc.data.gross)} kg</strong></div>}
         {net!==null&&Number.isFinite(net)&&<div className="form-hint">Net weight <strong data-tone={kgTone('signed',net)}>{displayKg(net)} kg</strong></div>}
+        {remaining!==null&&Number.isFinite(remaining)&&<div className="form-hint"><span>{remaining<0?'More than the Danda at the mill, by':remaining===0?'Nothing left at the mill. This closes the batch.':'Still at the mill after this return'}</span>
+          {remaining!==0&&<strong data-tone={remaining<0?'red':'blue'}>{displayKg(Math.abs(remaining))} kg</strong>}
+          {remaining>0&&<button type="button" className="text-button" onClick={()=>change('rolling_loss',String(unaccounted))}>Last return: record the rest as wastage</button>}</div>}
         {op==='draw'&&<>{numeric('Wire No. 8 produced','net')}
           {!!picked.length&&form.net&&Number.isFinite(Number(form.net))&&<div className="form-hint">Drawing loss <strong data-tone={kgTone('red',grams(input-Number(form.net)))}>{displayKg(grams(input-Number(form.net)))} kg</strong></div>}</>}
         {editing&&<label className="field"><span>Reason for correction</span><textarea value={form.reason??''} onChange={e=>change('reason',e.target.value)} maxLength={1000}/></label>}

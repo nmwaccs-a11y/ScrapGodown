@@ -163,8 +163,8 @@ test('same-number correction records old and new values only while still in Godo
   assert.equal(version.payload.generated_by_id,fixtures.unloader.id);
   assert.equal(version.payload.signed_by_id,fixtures.unloader.id);
   await operate('unloader','charge',{slip_ids:[original.id]});
-  await assert.rejects(operate('admin','correct_slip',edit(original.id,'0')),/Only a final slip/);
-  await assert.rejects(operate('admin','correct_slip',edit(chain.second.id,'0')),/Only a final slip/);
+  await assert.rejects(operate('admin','correct_slip',edit(original.id,'0')),/Only a slip still in the Godown/);
+  await assert.rejects(operate('admin','correct_slip',edit(chain.second.id,'0')),/Only a slip still in the Godown/);
   assert.equal((await load(original.id)).status,'melting');
 });
 
@@ -376,4 +376,42 @@ test('one drawing uses several Sarya lots, in full or in part, and is counted on
     assert.ok((await found(`p_kind=>'draw',p_mill=>'${id}'`)).includes(drawn.id));
   }
   assert.ok(!(await found(`p_kind=>'draw',p_mill=>'${otherMill}'`)).includes(single.id));
+});
+
+test('a pre-tare slip can be corrected before its tare, with a new signed version',async()=>{
+  const slip=await unload({gross:'12',tare:undefined,confirm_pre_tare:true});
+  await assert.rejects(operate('unloader','finalize',{source_id:slip.id,tare:'300'}),/less than gross/);
+  const {tare:_,...fix}={...edit(slip.id),gross:'1200'};
+  await assert.rejects(operate('unloader','correct_slip',{...fix,tare:'300'}),/Use Finalize tare/);
+  await assert.rejects(operate('unloader','correct_slip',{...fix,reason:'x'}),/reason/);
+  await operate('unloader','correct_slip',fix);
+  const doc=await load(slip.id);
+  assert.deepEqual([doc.status,Number(doc.data.gross),doc.data.tare,doc.data.net],['pre_tare',1200,null,null]);
+  assert.equal(await weight('scrap',slip.id),0);
+  assert.equal((await execute('select count(*)::int n from public.slip_versions where slip_id=$1',[slip.id])).rows[0].n,2);
+  await operate('unloader','finalize',{source_id:slip.id,tare:'300'});
+  assert.equal(await weight('scrap',slip.id),900);
+  const {tare:__,...blank}=edit(slip.id);
+  await assert.rejects(operate('unloader','correct_slip',blank),/Tare/);
+});
+
+test('a dispatch follows its batches and closes with the last return',async()=>{
+  const at='2023-07-01T01:00:00Z',ids=[];
+  for(let i=0;i<2;i++){
+    const slip=await unload({occurred_at:at,gross:'10'});
+    const batch=await operate('unloader','charge',{occurred_at:at,slip_ids:[slip.id]});
+    await operate('unloader','weigh',{occurred_at:at,source_id:batch.id,actual_danda:'10'});
+    ids.push(batch.id);
+  }
+  const sent=await operate('unloader','issue',{occurred_at:at,source_ids:ids,mill_id:mill,reference:'T'});
+  const status=async()=>(await load(sent.id)).status;
+  const ret=(source_id,gross,rolling_loss)=>operate('unloader','return_sarya',{occurred_at:at,source_id,gross,tare:'0',rolling_loss,reference:'T'});
+  assert.equal(await status(),'sent_to_mill');
+  await ret(ids[0],'10','0');
+  assert.equal(await status(),'partial_return');
+  await ret(ids[1],'9','0.5');
+  assert.equal(await status(),'partial_return');
+  // What is left can be closed as wastage alone.
+  await ret(ids[1],'0','0.5');
+  assert.equal(await status(),'returned');
 });

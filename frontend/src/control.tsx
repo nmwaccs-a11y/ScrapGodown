@@ -17,7 +17,7 @@ export function AuditHistory({api,revision,open}:Props) {
   return <section className="panel"><div className="panel-heading"><div><h2>Audit events</h2><p>See who made each change, when it happened, and what they entered.</p></div></div>
     <div className="table-wrap" role="region" aria-label="Audit events table" tabIndex={0} aria-busy={rows.loading}><table className="records"><thead><tr><th>Action</th><th>Actor</th><th>Target</th><th>Timestamp</th><th>Submitted details</th></tr></thead><tbody>
       {rows.data.map(row=>{const doc=docs.data.find(d=>d.id===row.target_id);return <tr key={row.id}><td>{operationLabels[row.action]??row.action}</td>
-        <td data-label="Actor">{String(row.details.actor_name??'—')}</td><td data-label="Target">{doc?<button className="link-button" onClick={()=>open(doc.id)}>{doc.number}</button>:row.target_id}</td>
+        <td data-label="Actor">{String(row.details.actor_name??'—')}</td><td data-label="Target">{doc?<button className="link-button" onClick={()=>open(doc.id)}>{doc.number}</button>:String(row.details.name??row.target_id)}</td>
         <td data-label="Timestamp">{pkStamp(row.occurred_at)}</td><td><details><summary>View details</summary><pre>{JSON.stringify(row.details,null,2)}</pre></details></td></tr>;})}
     </tbody></table>{(!rows.data.length||rows.issue)&&<div className="empty">{rows.issue||(rows.loading?'Loading audit history…':'No audit events.')}</div>}</div>
     <Pagination count={rows.data.length} offset={offset} setOffset={setOffset}/></section>;

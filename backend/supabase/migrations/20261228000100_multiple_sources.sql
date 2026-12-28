@@ -1,3 +1,5 @@
+-- A pre-tare slip can be corrected before its tare, and a dispatch now follows
+-- its batches to Returned.
 -- One dispatch can carry several Danda batches, and one drawing can use several
 -- Sarya lots. Each batch and lot keeps its own balance, link and movements. No
 -- stored row changes, and commands naming a single source_id still work.
@@ -57,9 +59,10 @@ begin
   when 'unload','correct_slip' then
     if p_operation='correct_slip' then
       d := custody_private.source(source_id,'slip');
-      if d.status<>'final' then
-        raise exception 'Only a final slip still in the Godown can be corrected';
+      if d.status not in ('pre_tare','final') then
+        raise exception 'Only a slip still in the Godown can be corrected';
       end if;
+      if d.status='pre_tare' and p_body->>'tare' is not null then raise exception 'Use Finalize tare to enter the tare'; end if;
       note := btrim(p_body->>'reason');
       if note is null or length(note) not between 5 and 1000 then raise exception 'Enter a reason of 5 to 1000 characters'; end if;
       if p_body->>'occurred_at' is null then happened:=d.occurred_at; end if;
@@ -77,10 +80,10 @@ begin
     end if;
     fields:=fields || jsonb_build_object('party',party_name);
     gross := custody_private.weight(p_body->'gross','Gross');
-    if p_body->>'tare' is not null or p_operation='correct_slip' then
+    if p_body->>'tare' is not null or d.status='final' then
       tare := custody_private.weight(p_body->'tare','Tare',true);
       if tare>=gross then raise exception 'Tare must be less than gross'; end if;
-    elsif (p_body->'confirm_pre_tare') is distinct from 'true'::jsonb then
+    elsif p_operation='unload' and (p_body->'confirm_pre_tare') is distinct from 'true'::jsonb then
       raise exception 'Confirm saving a pre-tare slip';
     end if;
     net := gross-tare;
@@ -216,6 +219,9 @@ begin
     perform custody_private.move(p_key,p_key,'godown_sarya',net,null,'Sarya available');
     perform custody_private.move(p_key,d.id,'rolling_loss',loss,d.mill_id,'Rolling loss');
     update public.documents set status=case when amount=net+loss then 'returned' else 'partial_return' end where id=d.id;
+    update public.documents set status=case when exists(select 1 from public.document_links l
+      join public.documents b on b.id=l.source_id where l.document_id=linked.id and b.status<>'returned')
+      then 'partial_return' else 'returned' end where id=linked.id;
   when 'draw' then
     if (p_body ? 'source_id' or p_body ? 'input_kg')=(p_body ? 'lots') then raise exception 'Choose the Sarya lots to draw'; end if;
     lots := coalesce(p_body->'lots',jsonb_build_array(jsonb_build_object('id',source_id,'kg',p_body->'input_kg')));

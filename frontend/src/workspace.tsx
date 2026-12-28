@@ -10,7 +10,7 @@ import type { SlipScan } from './detail';
 import { AuditHistory, Ledger, Settings } from './control';
 import { OperationForm, operationLabels, pendingKey, submitCommand } from './forms';
 import type { Command, FormSpec, MasterData, QueueItem } from './forms';
-import { displayKg, errorMessage, pkDate, pkUtc, roleNames, statusNames } from './model';
+import { displayKg, errorMessage, kindStatuses, pkDate, pkUtc, roleNames, statusNames } from './model';
 import type { Account, Backend, Doc, Kind, Profile, Result, Total } from './model';
 import { Pagination, Records, Tabs } from './records';
 import { accountTone, kgTone } from './tone';
@@ -281,7 +281,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
               <span className="unit"> kg</span>
             </div>)}
           </div></section>}
-          {page!=='slips'&&<Tabs items={kinds[page].map(kind=>[kind,registerNames[kind]])} value={category} onChange={value=>change('kind',value)}/>}
+          {page!=='slips'&&<Tabs items={kinds[page].map(kind=>[kind,registerNames[kind]])} value={category} onChange={value=>{setFilters(current=>({...current,kind:value,status:''}));setOffset(0);}}/>}
           {page==='slips'&&<Tabs items={[[ '', 'All slips' ],['pre_tare','Awaiting tare']]}
             value={filters.status==='pre_tare'?'pre_tare':''} onChange={value=>change('status',value)}/>}
           <section className="panel register-panel"><div className="panel-heading"><div><h2>{page==='slips'?'Unloading register':'Document register'}</h2><p>Open a document to inspect source records and handoffs.</p></div>
@@ -292,7 +292,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
                 <Settings2 size={17} aria-hidden="true"/> Filters {filterCount>0&&<span className="filter-count">{filterCount}</span>}<ChevronDown size={15} aria-hidden="true"/></button>
             </div></div>
             <div className="filter-fold" id="register-filters" data-open={filtersOpen||undefined} inert={!filtersOpen}><div className="filters">
-              {select('Physical status','status',Object.entries(statusNames).filter(([id])=>page!=='slips'||['pre_tare','final','melting','melted'].includes(id)).map(([id,name])=>({id,name})))}
+              {select('Physical status','status',(kindStatuses[category as Kind]??[]).map(id=>({id,name:statusNames[id]})))}
               {!!master.data.suppliers.length&&select('Supplier','supplier',master.data.suppliers)}
               {!!master.data.scrap_types.length&&select('Scrap type','type',master.data.scrap_types)}
               {!!master.data.mills.length&&select('Mill','mill',master.data.mills)}

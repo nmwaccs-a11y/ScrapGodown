@@ -5,6 +5,43 @@ import { cellTone, kgTone } from './tone.ts';
 import type { Tone } from './tone';
 import type { ReportView } from './operation-report';
 
+type Color=[number,number,number];
+/** Text the standard PDF fonts can print. Anything else, such as an Urdu name, is drawn by the browser. */
+const printable=(line:string)=>/^[\x20-\x7e\xa0-\xff\n]*$/.test(line)||typeof document==='undefined';
+const sharpness=4;
+function brush(size:number,bold:boolean,color:Color) {
+  const canvas=document.createElement('canvas');
+  const context=canvas.getContext('2d')!;
+  const style=()=>{
+    context.font=(bold?'bold ':'')+size*sharpness+'px "Noto Naskh Arabic","Segoe UI",Tahoma,Arial,sans-serif';
+    context.fillStyle='rgb('+color.join()+')';context.textBaseline='middle';context.textAlign='left';
+  };
+  style();
+  return {canvas,context,style,width:(line:string)=>context.measureText(line).width/sharpness};
+}
+function wrapDrawn(line:string,available:number,size:number,bold:boolean) {
+  const {width}=brush(size,bold,[0,0,0]);
+  return line.split('\n').flatMap(part=>{
+    const lines:string[]=[];
+    for(const word of part.split(' ')) {
+      const joined=lines.length?lines[lines.length-1]+' '+word:word;
+      if(lines.length&&width(joined)<=available)lines[lines.length-1]=joined;else lines.push(word);
+    }
+    return lines;
+  });
+}
+/** Draws one line whose vertical middle is at `middle`, narrowed only if a single word is too long. */
+function drawLine(pdf:jsPDF,line:string,x:number,middle:number,available:number,size:number,bold:boolean,color:Color) {
+  const {canvas,context,style,width}=brush(size,bold,color);
+  const wide=width(line);
+  if(!wide)return;
+  const high=size*2;
+  canvas.width=Math.ceil(wide*sharpness)+2;canvas.height=high*sharpness;style();
+  context.fillText(line,1,canvas.height/2);
+  const fit=Math.min(1,available/wide);
+  pdf.addImage(canvas.toDataURL('image/png'),'PNG',x,middle-high*fit/2,wide*fit,high*fit,undefined,'FAST');
+}
+
 export function ledgerPdf(report:ReportView) {
   const pdf=new jsPDF({orientation:'landscape',unit:'pt',format:'a4',compress:true,putOnlyUsedFonts:true});
   const width=pdf.internal.pageSize.getWidth();
@@ -16,6 +53,15 @@ export function ledgerPdf(report:ReportView) {
   const tones:Record<Tone,[number,number,number]>={blue:[29,85,192],green:[23,105,58],red:[179,38,30]};
   // Standard PDF fonts support Western text. Normalize punctuation commonly copied into account names.
   const clean=(line:string)=>line.replace(/[—–]/g,'-').replaceAll('·',' | ').replace(/[‘’]/g,"'").replace(/[“”]/g,'"');
+  const name=clean(report.name);
+  const wrapName=(size:number,bold:boolean):string[]=>{
+    pdf.setFont('helvetica',bold?'bold':'normal').setFontSize(size);
+    return printable(name)?pdf.splitTextToSize(name,inner):wrapDrawn(name,inner,size,bold);
+  };
+  const writeName=(lines:string[],y:number,step:number,size:number,bold:boolean,color:Color)=>{
+    if(printable(name))pdf.text(lines,margin,y);
+    else lines.forEach((line,index)=>drawLine(pdf,line,margin,y+index*step-size*.35,inner,size,bold,color));
+  };
   function header(continued:boolean) {
     pdf.setFillColor(...tones.blue);pdf.rect(0,0,width,11,'F');
     pdf.setFont('helvetica','bold').setFontSize(10).setTextColor(...muted);
@@ -24,13 +70,14 @@ export function ledgerPdf(report:ReportView) {
     if(continued) {
       pdf.setFont('helvetica','normal').setFontSize(9);
       pdf.text(dates,width-margin,37,{align:'right'});
-      const label=pdf.splitTextToSize(clean(report.name),inner);
-      pdf.text(label,margin,51);
+      const label=wrapName(9,false);
+      writeName(label,51,11,9,false,muted);
       return 59+label.length*11;
     }
-    pdf.setFont('helvetica','bold').setFontSize(report.name.length>60?16:23).setTextColor(...dark);
-    const lines=pdf.splitTextToSize(clean(report.name),inner);
-    pdf.text(lines,margin,65);
+    const size=report.name.length>60?16:23;
+    const lines=wrapName(size,true);
+    pdf.setTextColor(...dark);
+    writeName(lines,65,size*1.15,size,true,dark);
     const after=64+lines.length*27;
     pdf.setFont('helvetica','normal').setFontSize(10).setTextColor(...muted);
     pdf.text(dates,margin,after);
@@ -60,10 +107,11 @@ export function ledgerPdf(report:ReportView) {
   pdf.text(notes,margin,y);
   const table=report.table;
   const widths=table.widths;
-  const continuationTop=59+pdf.splitTextToSize(clean(report.name),inner).length*11;
+  const continuationTop=59+wrapName(9,false).length*11;
   const columnStyles=Object.fromEntries(widths.map((cellWidth,index)=>[index,{
     cellWidth:cellWidth*inner/766,halign:index>=table.numericStart?'right' as const:'left' as const,
   }]));
+  const drawn=new Map<object,string[]>();
   autoTable(pdf,{
     startY:y+notes.length*11+8,
     margin:{top:continuationTop,bottom:43,left:margin,right:margin},
@@ -76,6 +124,13 @@ export function ledgerPdf(report:ReportView) {
     alternateRowStyles:{fillColor:245},
     willDrawPage:data=>{if(data.pageNumber>1)header(true);},
     didParseCell:data=>{
+      const text=data.cell.text.join('\n');
+      if(!printable(text)) {
+        const lines=wrapDrawn(text,widths[data.column.index]*inner/766-14,9,false);
+        drawn.set(data.cell,lines);
+        // Blank lines keep the row as tall as the drawn text.
+        data.cell.text=lines.map(()=>' ');
+      }
       if(data.column.index<table.numericStart)return;
       data.cell.styles.halign='right';
       if(data.section==='body'){
@@ -85,6 +140,12 @@ export function ledgerPdf(report:ReportView) {
         const actual=pdf.getStringUnitWidth(data.cell.text[0])*9;
         if(actual>available)data.cell.styles.fontSize=9*available/actual;
       }
+    },
+    didDrawCell:({cell})=>{
+      const lines=drawn.get(cell);if(!lines)return;
+      const step=9*1.15;
+      const first=cell.y+(cell.height-lines.length*step)/2+step/2;
+      lines.forEach((line,index)=>drawLine(pdf,line,cell.x+7,first+index*step,cell.width-14,9,false,[30,30,30]));
     },
   });
   const pages=pdf.getNumberOfPages();
