@@ -81,7 +81,8 @@
 /* Only work that is waiting stands up from the surface. */
 .queue-row[data-waiting]{box-shadow:var(--control);color:var(--ink);font-weight:720}
 .queue-row b{min-width:27px;min-height:27px;display:grid;place-items:center;border-radius:50%;box-shadow:var(--well);font-size:var(--t-small);font-weight:700;font-variant-numeric:tabular-nums}
-.queue-row b.waiting{background:var(--ink);color:white;box-shadow:none}
+.queue-row[data-waiting]>svg:first-child{color:var(--accent)}
+.queue-row b.waiting{background:var(--accent);color:white;box-shadow:none}
 .queue-row>svg:last-child{color:var(--muted)}
 .recent-panel{container-type:inline-size}
 .recent-panel .panel-heading{padding-block:15px}

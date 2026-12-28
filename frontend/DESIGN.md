@@ -12,7 +12,7 @@ rail | title          actions   menu   page    user
 
 Use Manrope Variable throughout, on the six sizes set in `src/style.css`, with tabular weights aligned right in tables. Headings tighten a little and small text keeps its natural spacing. Bold marks what is current, waiting or in stock. A zero balance steps back to a lighter weight. Use sentence case and keep units beside values. Titles and field labels align left. The chamber below a title contains the register, summary or form that belongs to that task.
 
-The molded surface is #e9e9e9, light comes from #ffffff above left, shade is #c6c6c6 below right. Use #222222 for ink and primary controls and #565656 for secondary text. Raise panels, buttons and work that is waiting. Recess fields and selected items. One recessed well slides between menu items and between tabs. Pair depth with text, focus outlines and distinct state symbols. Keep print, PDF and QR output high contrast on white.
+The molded surface is #e9e9e9, light comes from #ffffff above left, shade is #c6c6c6 below right. Use #222222 for ink and #565656 for secondary text. The one accent is blue, #1d55c0. It marks what to press (the primary button and links), what is chosen (the menu item, tab, ticked box and focus outline) and what is waiting (queue counts). Weights, statuses, tables and material symbols stay in ink. Raise panels, buttons and work that is waiting. Recess fields and selected items. One recessed well slides between menu items and between tabs. Pair depth with text, focus outlines and distinct state symbols. Keep print, PDF and QR output high contrast on white.
 
 Keep weights still. Every motion answers an action: buttons press, the well moves to the chosen item, sheets slide in from the right and leave the same way, one sheet replacing another changes in place. Interface transitions stay under 300ms, except the 320ms sheet and the refresh turn. A short entrance plays once, on sign-in. Hover states appear only for a mouse, and reduced motion keeps the fades and drops the movement. The timings live in `src/ui-motion.css`.
 
@@ -20,7 +20,7 @@ A table row opens its document from anywhere in the row. Messages appear at the 
 
 ## Design references
 
-- [Neumorphism](https://github.com/sickn33/agentic-awesome-skills/blob/main/skills/design-it/neumorphism/SKILL.md) from Agentic Awesome Skills, CC BY 4.0. Adapted the single-surface lighting and pressed states for a grayscale workspace.
+- [Neumorphism](https://github.com/sickn33/agentic-awesome-skills/blob/main/skills/design-it/neumorphism/SKILL.md) from Agentic Awesome Skills, CC BY 4.0. Adapted the single-surface lighting and pressed states for a gray workspace.
 - [Emil Kowalski](https://github.com/emilkowalski/skills/tree/main/skills/emil-design-eng) for control feedback and motion.
 - [Taste](https://github.com/Leonxlnx/taste-skill/tree/main/skills/taste-skill) for dashboard structure and responsive checks.
 - [Anthropic](https://github.com/anthropics/skills/tree/main/skills/frontend-design) for visual direction and type.

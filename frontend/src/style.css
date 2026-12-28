@@ -5,6 +5,8 @@
 :root{
   color-scheme:light;
   --surface:#e9e9e9;--ink:#222;--muted:#565656;--line:#cdcdcd;--light:#fff;--shade:#c6c6c6;
+  /* Blue marks what to press, what is chosen and what is waiting. Nothing else. */
+  --accent:#1d55c0;--accent-lift:#2b65d6;
   --raised:-8px -8px 17px #ffffffdf,9px 10px 20px #00000020,inset 1px 1px 1px #ffffffab;
   --control:-4px -4px 9px #fff,4px 5px 9px #00000026,inset 1px 1px 1px #fff9;
   --low:-2px -2px 5px #fffe,2px 3px 6px #0002;
@@ -26,8 +28,8 @@ body{margin:0;min-width:320px;font-size:var(--t-body)}
 button,input,select,textarea{font:inherit;color:inherit}
 button,summary,a,select,.button{touch-action:manipulation;cursor:pointer}
 button:disabled,fieldset:disabled .button{cursor:default;opacity:.52}
-:focus-visible,.photo-actions label:focus-within,.search-box:focus-within{outline:2px solid #222;outline-offset:3px}
-::selection{background:var(--ink);color:white}
+:focus-visible,.photo-actions label:focus-within,.search-box:focus-within{outline:2px solid var(--accent);outline-offset:3px}
+::selection{background:var(--accent);color:white}
 h1,h2,h3,p{margin:0}
 h1,h2,h3,strong{font-weight:750}
 h1{font-size:var(--t-title);letter-spacing:-.032em;line-height:1.15;text-wrap:balance}
@@ -42,13 +44,14 @@ h3{font-size:1.02rem;line-height:1.35;letter-spacing:-.012em}
 }
 .button svg,.icon-button svg,.demo-selector svg{flex:none}
 .icon-button{padding:0;width:40px;height:40px;min-height:40px;flex:none;border-radius:50%}
-.primary,.brand-icon{background:var(--ink);color:white;box-shadow:var(--dark)}
+.primary,.brand-icon{background:var(--accent);color:white;box-shadow:var(--dark)}
 .text-button,.link-button,.records summary{
   display:inline-flex;align-items:center;gap:5px;min-height:32px;
   color:var(--ink);font-weight:700;font-size:var(--t-row);letter-spacing:0;
   text-decoration:underline;text-decoration-color:#aaa;text-underline-offset:4px
 }
 .records summary{display:list-item}
+.text-button,.link-button{color:var(--accent)}
 .text-button{white-space:nowrap}
 .panel,.queue-panel,.recent-panel,.signin{
   min-width:0;border-radius:var(--corner);background:var(--surface);box-shadow:var(--raised)
@@ -66,9 +69,10 @@ h3{font-size:1.02rem;line-height:1.35;letter-spacing:-.012em}
 /* One pressed well travels to the selected item. */
 .well{position:absolute;left:0;top:0;pointer-events:none;opacity:0;border-radius:14px;box-shadow:var(--inset);contain:strict}
 .tabs button.selected,.sidebar nav button.active{color:var(--ink);font-weight:750}
+.tabs button.selected,.sidebar nav button.active svg{color:var(--accent)}
 .profile-control[aria-expanded=true],.filter-toggle[aria-expanded=true]{box-shadow:var(--inset)}
 .sidebar nav button.active:after{
-  content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ink)
+  content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent)
 }
 .notice,.sync-notice,.form-hint,.reconcile-result{
   display:flex;align-items:center;gap:10px;box-shadow:var(--well);padding:13px 16px;
