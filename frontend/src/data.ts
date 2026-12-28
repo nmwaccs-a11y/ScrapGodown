@@ -4,12 +4,12 @@ import type { QueueItem } from './forms';
 import { errorMessage } from './model';
 
 export const work = {
-  finalize: {kind:'slip',status:'pre_tare',label:'Slips awaiting tare'},
-  charge: {kind:'slip',account:'scrap',label:'Finalized scrap ready to charge'},
-  weigh: {kind:'batch',account:'furnace_scrap',label:'Batches awaiting Danda weighing'},
-  issue: {kind:'batch',account:'godown_danda',label:'Danda ready to dispatch'},
-  return_sarya: {kind:'batch',account:'mill_danda',label:'Batches with outstanding Danda'},
-  draw: {kind:'sarya',account:'godown_sarya',label:'Sarya lots available to draw'},
+  finalize: {kind:'slip',status:'pre_tare',tone:'red',label:'Slips awaiting tare'},
+  charge: {kind:'slip',account:'scrap',tone:'green',label:'Finalized scrap ready to charge'},
+  weigh: {kind:'batch',account:'furnace_scrap',tone:'blue',label:'Batches awaiting Danda weighing'},
+  issue: {kind:'batch',account:'godown_danda',tone:'green',label:'Danda ready to dispatch'},
+  return_sarya: {kind:'batch',account:'mill_danda',tone:'blue',label:'Batches with outstanding Danda'},
+  draw: {kind:'sarya',account:'godown_sarya',tone:'green',label:'Sarya lots available to draw'},
 } as const;
 export const visibleWork = ()=>Object.entries(work);
 

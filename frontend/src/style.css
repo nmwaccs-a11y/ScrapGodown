@@ -5,8 +5,8 @@
 :root{
   color-scheme:light;
   --surface:#e9e9e9;--ink:#222;--muted:#565656;--line:#cdcdcd;--light:#fff;--shade:#c6c6c6;
-  /* Blue marks what to press, what is chosen and what is waiting. Nothing else. */
-  --accent:#1d55c0;--accent-lift:#2b65d6;
+  /* Blue: press, chosen, under way. Green: done, in stock, gained. Red: lost, failed, needs attention. */
+  --accent:#1d55c0;--accent-lift:#2b65d6;--good:#17693a;--bad:#b3261e;
   --raised:-8px -8px 17px #ffffffdf,9px 10px 20px #00000020,inset 1px 1px 1px #ffffffab;
   --control:-4px -4px 9px #fff,4px 5px 9px #00000026,inset 1px 1px 1px #fff9;
   --low:-2px -2px 5px #fffe,2px 3px 6px #0002;
@@ -22,6 +22,11 @@
   font-size:16px;font-weight:500;line-height:1.5;-webkit-font-smoothing:antialiased;
 }
 *{box-sizing:border-box}
+/* `src/tone.ts` picks the tone. Blue only marks; green and red also color the weight itself. */
+[data-tone=blue]{--tone:var(--accent)}
+[data-tone=green]{--tone:var(--good)}
+[data-tone=red]{--tone:var(--bad)}
+:is(td,dd,strong):is([data-tone=green],[data-tone=red]),.status[data-tone],.verify-line[data-tone] svg,.verify-line[data-tone=red]{color:var(--tone)}
 /* The scrollbar keeps its place, so short and long pages line up. */
 html{overflow-y:scroll}
 body{margin:0;min-width:320px;font-size:var(--t-body)}
@@ -78,12 +83,18 @@ h3{font-size:1.02rem;line-height:1.35;letter-spacing:-.012em}
   display:flex;align-items:center;gap:10px;box-shadow:var(--well);padding:13px 16px;
   border-radius:14px;font-size:var(--t-row);overflow-wrap:anywhere
 }
-.notice[role=alert],.sync-notice,.mismatch{border-left:4px solid var(--ink)}
+.notice{border-left:4px solid var(--accent)}
+.notice[role=alert],.sync-notice,.mismatch{border-left:4px solid var(--bad)}
+.balanced{border-left:4px solid var(--good)}
+.sync-notice>svg,.mismatch>:is(svg,b){color:var(--bad)}
+.balanced>:is(svg,b){color:var(--good)}
 .sync-notice,.page-view>.notice{margin-bottom:20px}
 .sync-notice button{margin-left:auto}
 .toast{position:fixed;left:calc(var(--toast-rail,264px) + 24px);bottom:22px;z-index:50;display:flex;gap:12px;align-items:center;
   background:var(--ink);color:#fff;border-radius:16px;padding:10px 12px 10px 18px;
   max-width:min(440px,calc(100vw - 32px));font-size:var(--t-row);font-weight:600;box-shadow:0 10px 28px #0003}
+.toast>svg{flex:none;color:#7ddba0}
+.toast[data-failed]>svg{color:#ffa39b}
 .toast button{display:grid;place-items:center;width:30px;height:30px;flex:none}
 /* Fixed steps, since vw units change slightly whenever the page scrollbar is hidden. */
 @media(max-width:1400px){:root{--gutter:36px;--t-title:2.1rem}}

@@ -1,5 +1,6 @@
 import { displayKg, kindNames, pkStamp } from './model.ts';
 import type { Kind } from './model';
+import type { ColumnTone, Tone } from './tone';
 
 export type ReportKind = 'mill'|'supplier'|'party';
 type MillRow = {
@@ -19,21 +20,21 @@ export const reportNote = (report:LedgerReport) => report.kind==='mill'?
   'Outstanding Danda equals dispatches less net Sarya and actual rolling wastage. Current expected wastage is '+displayKg(report.rolling_wastage_pct)+'%. Dispatch rows show the rate in effect when sent.':
   'Unloading totals use the slip date and latest measured weight. Downstream weights are for the whole linked batch or return, which can contain scrap from other parties.';
 
-export function reportTotals(report:LedgerReport): { label:string; kg:number }[] {
-  const pairs:[string,number][] = report.kind==='mill' ? [
-    ['Opening Danda',report.summary.opening],['Danda sent',report.summary.danda],['Sarya received',report.summary.sarya],
-    ['Actual wastage',report.summary.wastage],['Closing Danda',report.summary.closing],
+export function reportTotals(report:LedgerReport): { label:string; kg:number; tone?:Tone }[] {
+  const pairs:[string,number,Tone?][] = report.kind==='mill' ? [
+    ['Opening Danda',report.summary.opening],['Danda sent',report.summary.danda,'blue'],['Sarya received',report.summary.sarya,'green'],
+    ['Actual wastage',report.summary.wastage,'red'],['Closing Danda',report.summary.closing],
   ] : [
-    ['Gross unloaded',report.summary.unloaded],['Net scrap',report.summary.tared],['Scrap charged',report.summary.charged],['Scrap melted',report.summary.melted],
+    ['Gross unloaded',report.summary.unloaded,'blue'],['Net scrap',report.summary.tared,'green'],['Scrap charged',report.summary.charged],['Scrap melted',report.summary.melted],
   ];
-  return pairs.map(([label,kg])=>({label,kg}));
+  return pairs.map(([label,kg,tone])=>({label,kg,tone}));
 }
 
-export function reportTable(report:LedgerReport) {
+export function reportTable(report:LedgerReport):{headings:string[];numericStart:number;tones?:ColumnTone[];rows:{id:string;cells:string[][]}[]} {
   if(report.kind==='mill'){
     return {
     headings:['Movement / date','Batch / vehicle','Danda sent','Sarya received','Actual wastage','Batch balance','Mill balance'],
-    numericStart:2,
+    numericStart:2,tones:[,,'blue','green','red'],
     rows:report.rows.map(row=>({id:row.id,cells:[
       [row.number+' · '+(row.kind==='issue'?'Danda dispatch':'Sarya return'),pkStamp(row.at)],
       [row.batch,row.vehicle,...(row.expected!=null&&row.wastage_pct!=null?

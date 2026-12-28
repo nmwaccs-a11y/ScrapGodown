@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Download, ExternalLink, Printer, Share2, ShieldCheck, X } from 'lucide-react';
+import { Download, ExternalLink, Printer, Share2, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useFocusSurface } from './ui-focus';
+import { kgTone, statusTone } from './tone';
+import type { ColumnTone, Tone } from './tone';
 import { SlipPaper, slipPng, slipState, slipText } from './slip';
 import { displayKg, errorMessage, kindNames, pkStamp, statusNames } from './model';
 import type { Backend, Doc, Link, Version } from './model';
 
+const verifyTone = (text:string):Tone|undefined => /^(Signature verified|Valid)/.test(text) ? 'green' : /^(Invalid|The QR)/.test(text) ? 'red' : undefined;
+
 export function Status({ status }: { status: string }) {
-  const tone = ['pre_tare','partial_return'].includes(status) ? 'pending' :
-    ['melting','sent_to_mill'].includes(status) ? 'in-transit' :
+  const shape = status==='pre_tare' ? 'pending' : status==='melted_no_danda' ? 'lost' :
+    ['melting','sent_to_mill','partial_return'].includes(status) ? 'in-transit' :
     ['finished','returned','active','final','danda_ready','weighed'].includes(status) ? 'ready' :
     status==='inactive' ? 'inactive' : 'neutral';
-  return <span className={'status ' + tone}><i aria-hidden="true"/>{statusNames[status] ?? status.replaceAll('_',' ')}</span>;
+  return <span className={'status ' + shape} data-tone={statusTone(status)}><i aria-hidden="true"/>{statusNames[status] ?? status.replaceAll('_',' ')}</span>;
 }
 
 export function primaryKg(doc: Doc) {
@@ -19,6 +23,7 @@ export function primaryKg(doc: Doc) {
 }
 const weightFields = ['gross','tare','net','kg','input_kg','actual_danda','expected_danda','actual_loss','expected_loss','yield_variance',
   'rolling_loss','drawing_loss','expected_rolling_loss'];
+const fieldTones:Record<string,ColumnTone> = {tare:'red',actual_loss:'red',rolling_loss:'red',drawing_loss:'red',net:'green',actual_danda:'green',yield_variance:'signed'};
 const labels: Record<string, string> = {
   gross:'Gross weight',tare:'Tare weight',net:'Net weight',kg:'Weight',input_kg:'Input weight',actual_danda:'Actual Danda',
   expected_danda:'Expected Danda',actual_loss:'Actual melting loss',expected_loss:'Expected melting loss',yield_variance:'Yield variance',
@@ -131,9 +136,9 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
       {doc.kind === 'slip' && version ? <>
         {versions.length>1 && <label className="field"><span>Slip version</span><select value={version.version} onChange={e=>setSelection(Number(e.target.value))}>
           {versions.map(v=><option key={v.version} value={v.version}>Version {v.version} · {slipState(v.payload.status)}</option>)}</select></label>}
-        {scan && !versions.some(v=>v.version===scan.version) && <p className="notice">The requested slip version could not be found.</p>}
+        {scan && !versions.some(v=>v.version===scan.version) && <p className="notice" role="alert">The requested slip version could not be found.</p>}
         <SlipPaper version={version} qr={qr}/>
-        <div className="verify-line"><ShieldCheck size={17}/><span>{verification}</span></div>
+        <div className="verify-line" data-tone={verifyTone(verification)}>{verifyTone(verification)==='red'?<ShieldAlert size={17}/>:<ShieldCheck size={17}/>}<span>{verification}</span></div>
         <div className="detail-actions">
           <button className="button secondary" onClick={()=>window.print()} disabled={!qr}><Printer size={16}/> Print</button>
           <button className="button secondary" onClick={()=>void makePng().then(download).catch(e=>setError(errorMessage(e)))} disabled={!qr}><Download size={16}/> PNG</button>
@@ -141,7 +146,7 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
         </div>
         {image && <p className="notice">{image}</p>}
       </> : doc.kind === 'slip' ? !error && <div className="slip-waiting" role="status"><span className="sr-only">Loading slip…</span></div> : <dl className="document-fields">{Object.entries(doc.data).filter(([key,value])=>key!=='items'&&key!=='photos'&&value!=null&&value!=='').map(([key,value])=>
-        <div key={key}><dt>{labels[key]??key.replaceAll('_',' ')}</dt><dd>{weightFields.includes(key)?displayKg(value)+' kg':key==='rolling_wastage_pct'?displayKg(value)+'%':String(value)}</dd></div>)}</dl>}
+        <div key={key}><dt>{labels[key]??key.replaceAll('_',' ')}</dt><dd data-tone={kgTone(fieldTones[key],value)}>{weightFields.includes(key)?displayKg(value)+' kg':key==='rolling_wastage_pct'?displayKg(value)+'%':String(value)}</dd></div>)}</dl>}
       {Array.isArray(doc.data.items) && <div className="trace"><h3>Charged slips and loss snapshots</h3>{doc.data.items.map(item=>
         <button key={item.id} onClick={()=>onOpen(item.id)}><b>{item.number}</b><span>{displayKg(item.kg)} kg · {displayKg(item.loss_pct)}%</span><ExternalLink size={15}/></button>)}</div>}
       {[['Source records',sources],['Downstream records',children]].map(([title, entries])=>Array.isArray(entries) && entries.length>0 &&

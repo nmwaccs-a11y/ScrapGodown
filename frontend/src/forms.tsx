@@ -3,6 +3,7 @@ import { Camera, Check, ImagePlus, LoaderCircle, X } from 'lucide-react';
 import { z } from 'zod';
 import { SaveError } from './backend';
 import { useFocusSurface } from './ui-focus';
+import { kgTone } from './tone';
 import { accountNames, displayKg, errorMessage, pkInput, pkUtc, roleNames, weight } from './model';
 import type { Backend, Doc, Lot, Master, Profile, Result } from './model';
 
@@ -193,8 +194,8 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
         {op==='weigh'&&<>{numeric('Actual weighed Danda','actual_danda')}
           {currentDoc&&<div className="form-hint">Expected Danda <strong>{displayKg(expected)} kg</strong></div>}
           {currentDoc&&actual!==null&&Number.isFinite(actual)&&<>
-            <div className="form-hint">Actual melting loss <strong>{displayKg(Number(currentDoc.data.input_kg)-actual)} kg</strong></div>
-            <div className="form-hint">Yield variance <strong>{displayKg(actual-expected)} kg</strong></div></>}
+            <div className="form-hint">Actual melting loss <strong data-tone={kgTone('red',Number(currentDoc.data.input_kg)-actual)}>{displayKg(Number(currentDoc.data.input_kg)-actual)} kg</strong></div>
+            <div className="form-hint">Yield variance <strong data-tone={kgTone('signed',actual-expected)}>{displayKg(actual-expected)} kg</strong></div></>}
         </>}
         {op==='issue'&&select('Rolling mill','mill_id',data.mills.filter(item=>item.active))}
         {['issue','return_sarya'].includes(op)&&text('Vehicle number','reference','e.g. TRK-042')}
@@ -203,9 +204,9 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
         </div>}
         {op==='return_sarya'&&numeric('Actual rolling wastage (optional)','rolling_loss')}
         {['issue','return_sarya'].includes(op)&&rollingPct!=null&&<div className="form-hint">Expected rolling wastage <strong>{displayKg(rollingPct)}%</strong></div>}
-        {net!==null&&Number.isFinite(net)&&<div className="form-hint">Net weight <strong>{displayKg(net)} kg</strong></div>}
+        {net!==null&&Number.isFinite(net)&&<div className="form-hint">Net weight <strong data-tone={kgTone('signed',net)}>{displayKg(net)} kg</strong></div>}
         {op==='draw'&&<><div className="two-fields">{numeric('Sarya used','input_kg')}{numeric('Wire No. 8 produced','net')}</div>
-          {form.input_kg&&form.net&&<div className="form-hint">Drawing loss <strong>{displayKg(Number(form.input_kg)-Number(form.net))} kg</strong></div>}</>}
+          {form.input_kg&&form.net&&<div className="form-hint">Drawing loss <strong data-tone={kgTone('red',Number(form.input_kg)-Number(form.net))}>{displayKg(Number(form.input_kg)-Number(form.net))} kg</strong></div>}</>}
         {editing&&<label className="field"><span>Reason for correction</span><textarea value={form.reason??''} onChange={e=>change('reason',e.target.value)} maxLength={1000}/></label>}
         {master&&<>{text('Name','name')}
           {master.table==='scrap_types'&&<>{text('Default melting loss (%)','loss_pct','0.000')}

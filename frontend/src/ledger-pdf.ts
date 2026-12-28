@@ -1,6 +1,8 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { displayKg } from './model.ts';
+import { cellTone, kgTone } from './tone.ts';
+import type { Tone } from './tone';
 import type { ReportView } from './operation-report';
 
 export function ledgerPdf(report:ReportView) {
@@ -11,10 +13,11 @@ export function ledgerPdf(report:ReportView) {
   const inner=width-margin*2;
   const dark:[number,number,number]=[20,20,20];
   const muted:[number,number,number]=[78,78,78];
+  const tones:Record<Tone,[number,number,number]>={blue:[29,85,192],green:[23,105,58],red:[179,38,30]};
   // Standard PDF fonts support Western text. Normalize punctuation commonly copied into account names.
   const clean=(line:string)=>line.replace(/[—–]/g,'-').replaceAll('·',' | ').replace(/[‘’]/g,"'").replace(/[“”]/g,'"');
   function header(continued:boolean) {
-    pdf.setFillColor(...dark);pdf.rect(0,0,width,11,'F');
+    pdf.setFillColor(...tones.blue);pdf.rect(0,0,width,11,'F');
     pdf.setFont('helvetica','bold').setFontSize(10).setTextColor(...muted);
     pdf.text('SCRAP GODOWN & MILL  /  '+report.title.toUpperCase(),margin,37);
     const dates=(report.from?report.from+' to ':'Through ')+report.through+'  |  PKT';
@@ -38,13 +41,15 @@ export function ledgerPdf(report:ReportView) {
   const gap=9;
   const columns=cards.length>5?Math.ceil(cards.length/2):cards.length;
   const cardWidth=(inner-(columns-1)*gap)/columns;
-  cards.forEach(({label,kg},index)=>{
+  cards.forEach(({label,kg,tone},index)=>{
+    const color=kgTone(tone,kg);
     const x=margin+index%columns*(cardWidth+gap);
     const top=y+Math.floor(index/columns)*59;
     pdf.setFillColor(242,242,242);pdf.roundedRect(x,top,cardWidth,51,6,6,'F');
+    if(color){pdf.setFillColor(...tones[color]);pdf.roundedRect(x,top+10,3,31,1.5,1.5,'F');}
     pdf.setFont('helvetica','normal').setFontSize(9).setTextColor(...muted);pdf.text(label,x+11,top+16);
     const value=displayKg(kg)+' kg';
-    pdf.setFont('helvetica','bold').setFontSize(15).setTextColor(...dark);
+    pdf.setFont('helvetica','bold').setFontSize(15).setTextColor(...(color&&color!=='blue'?tones[color]:dark));
     pdf.setFontSize(Math.min(15,15*(cardWidth-22)/pdf.getTextWidth(value)));
     pdf.text(value,x+11,top+38);
   });
@@ -67,13 +72,15 @@ export function ledgerPdf(report:ReportView) {
       [[{content:'No activity in this date range.',colSpan:table.headings.length}]],
     theme:'striped',showHead:'everyPage',rowPageBreak:'avoid',columnStyles,
     styles:{font:'helvetica',fontSize:9,cellPadding:7,overflow:'linebreak',valign:'middle',textColor:[30,30,30]},
-    headStyles:{fillColor:dark,textColor:[255,255,255],fontStyle:'bold'},
+    headStyles:{fillColor:tones.blue,textColor:[255,255,255],fontStyle:'bold'},
     alternateRowStyles:{fillColor:245},
     willDrawPage:data=>{if(data.pageNumber>1)header(true);},
     didParseCell:data=>{
       if(data.column.index<table.numericStart)return;
       data.cell.styles.halign='right';
       if(data.section==='body'){
+        const color=cellTone(table.tones?.[data.column.index],data.cell.text[0]);
+        if(color&&color!=='blue')data.cell.styles.textColor=tones[color];
         const available=widths[data.column.index]-15;
         const actual=pdf.getStringUnitWidth(data.cell.text[0])*9;
         if(actual>available)data.cell.styles.fontSize=9*available/actual;

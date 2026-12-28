@@ -97,8 +97,9 @@ input[type=date],input[type=datetime-local]{max-width:100%;font-variant-numeric:
   border-radius:20px;font-weight:650;box-shadow:var(--well);padding:6px 10px
 }
 .status i{width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
-.status.pending{border:1px dashed #686868;box-shadow:none}
+.status.pending{border:1px dashed currentColor;box-shadow:none}
 .status.inactive i,.status.in-transit i{background:none;border:1px solid currentColor}
+.status.lost i{width:9px;height:2.5px;border-radius:2px}
 .status.in-transit i{border-radius:1px;transform:rotate(45deg)}
 .status.ready i{border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);width:5px;height:9px;background:none;border-radius:0;margin:0 2px 2px 1px}
 .empty{display:grid;place-items:center;text-align:center;align-content:center;gap:6px;min-height:142px;color:var(--muted);font-size:var(--t-control);padding:18px}
@@ -132,7 +133,10 @@ input[type=date],input[type=datetime-local]{max-width:100%;font-variant-numeric:
 .report-buttons{display:flex;flex-wrap:wrap;gap:14px}
 .report-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:12px;margin:0 var(--pad) 18px}
 .report-totals>div,.document-fields>div{box-shadow:var(--inset);border-radius:14px;padding:13px}
+.report-totals>div:before{content:"";display:block;width:20px;height:4px;margin-bottom:8px;border-radius:4px;background:var(--tone,#b9b9b9)}
+.report-totals :is([data-tone=green],[data-tone=red]) dd{color:var(--tone)}
 .report-totals dt,.document-fields dt,.slip-paper dt{color:var(--muted);font-size:var(--t-small);font-weight:620}
+.document-fields dd{overflow-wrap:anywhere;font-size:.93rem;margin-top:3px;font-weight:710}
 .report-totals dd{font-size:1.18rem;margin-top:3px;letter-spacing:-.018em;overflow-wrap:anywhere}
 .report-totals dd small,.reconcile-result small{font-size:.775rem;color:var(--muted)}
 .report-table td small{max-width:260px;overflow-wrap:anywhere;white-space:normal}
@@ -184,7 +188,7 @@ html[data-locked] body{padding-right:var(--scrollbar,0)}
 .detail-meta,.detail-actions,.document-fields{margin-bottom:22px}
 .detail-actions,.trace,.document-fields{margin-top:22px}
 /* The slip. Color follows the weighing: blue gross, less red tare, leaves green net. */
-.slip-paper{--gross:var(--accent);--tare:#b3261e;--net:#17693a;container-type:inline-size;padding:20px;margin:20px 0;box-shadow:var(--control);border-radius:22px;overflow-wrap:anywhere}
+.slip-paper{--gross:var(--accent);--tare:var(--bad);--net:var(--good);container-type:inline-size;padding:20px;margin:20px 0;box-shadow:var(--control);border-radius:22px;overflow-wrap:anywhere}
 .slip-head,.slip-brand,.slip-title{display:flex;align-items:center;gap:10px}
 .slip-head,.slip-title{justify-content:space-between}
 .slip-brand{font-size:var(--t-row);font-weight:720;letter-spacing:-.01em}
@@ -221,8 +225,9 @@ html[data-locked] body{padding-right:var(--scrollbar,0)}
   .slip-paper .slip-weights dd,.slip-paper .slip-weights [data-weight=net] dd{font-size:1.04rem;margin:0}
   .slip-sign{left:13px;top:-11px}
 }
-.trace button{width:100%;padding:12px;margin-top:10px;text-align:left;border-radius:13px;box-shadow:var(--low);font-size:var(--t-row)}
+.trace button{display:flex;align-items:center;gap:10px;width:100%;padding:12px;margin-top:10px;text-align:left;border-radius:13px;box-shadow:var(--low);font-size:var(--t-row)}
 .trace button span{color:var(--muted)}
+.trace button svg{flex:none;margin-left:auto;color:var(--accent)}
 @media(max-width:660px){
   .dialog{border-radius:0;width:100vw}
   .register-panel .filter-bar{flex:1 1 100%;flex-wrap:wrap;gap:11px}

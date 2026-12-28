@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Boxes, CalendarDays, ChevronDown, ChevronRight, Factory, FileText, Flame, Gauge, History, LayoutDashboard,
+import { AlertCircle, Archive, Boxes, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Factory, FileText, Flame, Gauge, History, LayoutDashboard,
   LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCcw, Search, Settings2, Truck, WifiOff, X } from 'lucide-react';
 import { demo } from './backend';
 import { SoundToggle } from './button-sounds';
@@ -13,6 +13,7 @@ import type { Command, FormSpec, MasterData, QueueItem } from './forms';
 import { displayKg, errorMessage, pkDate, pkUtc, roleNames, statusNames } from './model';
 import type { Account, Backend, Doc, Kind, Profile, Result, Total } from './model';
 import { Pagination, Records, Tabs } from './records';
+import { accountTone, kgTone } from './tone';
 import { useFocusSurface } from './ui-focus';
 import { useLinger, useScrollLock, useWell } from './ui-presence';
 import { DESKTOP_RAIL_QUERY, readRailPreference, writeRailPreference } from './rail-preference';
@@ -111,7 +112,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
   const [form,setForm]=useState<FormSpec>();
   const [detail,setDetail]=useState<Doc>();
   const [scan,setScan]=useState<SlipScan & {id:string}>();
-  const [toast,setToast]=useState('');
+  const [toast,setToast]=useState<{text:string;failed?:boolean}>();
   const [retrying,setRetrying]=useState(false);
   const [notice,noticeClosing]=useLinger(toast,exitMs);
   const [accountOpen,accountClosing]=useLinger(profileMenu,160);
@@ -134,7 +135,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
     return ()=>{stop();clearInterval(poll);clearTimeout(timer);window.removeEventListener('online',network);
       window.removeEventListener('offline',network);window.removeEventListener('focus',later);};
   },[api]);
-  useEffect(()=>{if(toast){const timer=setTimeout(()=>setToast(''),6300);return()=>clearTimeout(timer);}},[toast]);
+  useEffect(()=>{if(toast){const timer=setTimeout(()=>setToast(undefined),6300);return()=>clearTimeout(timer);}},[toast]);
   useEffect(()=>{const timer=setTimeout(()=>change('number',search),260);return()=>clearTimeout(timer);},[search]);
   const master=useFeed(empty,async()=>{
     const [suppliers,scrap_types,mills,staff,parties]=await Promise.all([
@@ -160,7 +161,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
   function change(key:FilterKey,value:string){setFilters(current=>({...current,[key]:value}));setOffset(0);}
   async function open(id:string) {
     try{const [doc]=await getDocs(api,[id]);if(!doc)throw new Error('This document is unavailable for your role.');setDetail(doc);}
-    catch(e){setToast(errorMessage(e));}
+    catch(e){setToast({text:errorMessage(e),failed:true});}
   }
   function closeDetail(){setDetail(undefined);if(scan){setScan(undefined);history.replaceState(null,'',location.pathname);}}
   useEffect(()=>{
@@ -172,7 +173,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
     window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape);
   },[]);
   function saved(result:Result,op:string) {
-    setForm(undefined);refresh();setToast(result.number?result.number+' saved.':'Record saved.');
+    setForm(undefined);refresh();setToast({text:result.number?result.number+' saved.':'Record saved.'});
     if(op==='unload'&&result.status==='pre_tare')viewPendingTare();
     if(op!=='master')void open(result.id);
   }
@@ -180,7 +181,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
     if(!pending||retrying)return;
     setRetrying(true);
     try{const command=JSON.parse(pending) as Command;saved(await submitCommand(api,user.id,command),command.p_operation);}
-    catch(e){setToast(errorMessage(e));}
+    catch(e){setToast({text:errorMessage(e),failed:true});}
     finally{setRetrying(false);}
   }
   const name=nav.find(([id])=>id===page)?.[1]??'Overview';
@@ -244,7 +245,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
           <section className="panel custody-panel" aria-labelledby="custody-title">
             <div className="panel-heading"><div><h2 id="custody-title">Material balances</h2></div></div>
             <dl className="metrics custody-metrics" aria-busy={totals.loading}>
-              {balanceAccounts.map(account=><div className="metric" key={account}>
+              {balanceAccounts.map(account=><div className="metric" key={account} data-tone={kgTone(accountTone[account],quantity(account))}>
                 <dt><MaterialSymbol account={account}/>{balanceLabels[account]}</dt>
                 <dd>{totals.loading&&!totals.data.length?<span className="weight-wait"><span className="sr-only">Loading</span></span>:
                   totals.issue&&!totals.data.length?<span className="loading-value">Unavailable</span>:<><span className="weight-number" data-zero={quantity(account)===0||undefined}>{displayKg(quantity(account))}</span> <small>kg</small></>}</dd>
@@ -255,7 +256,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
             <section className="queue-panel" aria-labelledby="queue-title">
               <div className="panel-heading"><div><h2 id="queue-title">Work queues</h2></div></div>
               <div className="queue-list" aria-busy={queues.loading}>
-                {visibleWork().map(([op,spec])=>{const Icon=workIcons[op];return <button type="button" className="queue-row" data-waiting={queues.data[op]?.length?true:undefined} key={op}
+                {visibleWork().map(([op,spec])=>{const Icon=workIcons[op];return <button type="button" className="queue-row" data-waiting={queues.data[op]?.length?true:undefined} data-tone={spec.tone} key={op}
                   onClick={()=>{if(op==='finalize')viewPendingTare();else setForm({operation:op});}}>
                   <Icon className="queue-symbol" size={17} aria-hidden="true"/>
                   <span>{spec.label}</span>
@@ -275,7 +276,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
         {kinds[page]&&<>
           {page==='production'&&<section className="panel production-panel" aria-labelledby="production-summary"><div className="panel-heading"><div><h2 id="production-summary">Cumulative production</h2><p>Total material processed at each stage to date.</p></div></div>
             <div className="metrics" aria-busy={production.loading}>
-            {Object.entries(productionLabels).map(([key,label],index)=><div className="metric" key={key}>
+            {Object.entries(productionLabels).map(([key,label],index)=><div className="metric" key={key} data-tone={kgTone(accountTone[productionStages[index]],production.data[0]?.[key as keyof typeof productionLabels])}>
               <p><MaterialSymbol account={productionStages[index]}/>{label}</p><strong>{production.loading&&!production.data.length?'…':displayKg(production.data[0]?.[key as keyof typeof productionLabels]??0)}</strong>
               <span className="unit"> kg</span>
             </div>)}
@@ -308,7 +309,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
       </main>
     </div>
     {compactRail&&railHint&&<div className="rail-hint" aria-hidden="true" style={{top:railHint.top,left:railHint.left}}>{railHint.label}</div>}
-    {notice&&<div className="toast" role="status" data-closing={noticeClosing||undefined}><span>{notice}</span><button aria-label="Dismiss message" onClick={()=>setToast('')}><X size={16}/></button></div>}
+    {notice&&<div className="toast" role="status" data-failed={notice.failed||undefined} data-closing={noticeClosing||undefined}>{notice.failed?<AlertCircle size={18} aria-hidden="true"/>:<CheckCircle2 size={18} aria-hidden="true"/>}<span>{notice.text}</span><button aria-label="Dismiss message" onClick={()=>setToast(undefined)}><X size={16}/></button></div>}
     <div className="dim sheet-dim" data-open={Boolean(form||detail)||undefined} aria-hidden="true"/>
     {sheet&&'detail' in sheet&&sheet.detail&&<DocumentDetail key={sheet.detail.id} api={api} doc={sheet.detail} {...sheetMotion} scan={scan?.id===sheet.detail.id?scan:undefined} onClose={closeDetail}
       onOpen={controls.open} onAction={operation=>setForm({operation,source:sheet.detail})}/>}

@@ -23,8 +23,8 @@
 .rail-label,.rail-user-text{min-width:0;white-space:nowrap;overflow:hidden}
 .sidebar-bottom{margin-top:auto}
 .sidebar-clock{min-height:44px;gap:6px;color:var(--muted);font-size:.75rem;white-space:nowrap;padding-inline:6px;overflow:hidden}
-.sidebar-clock i{height:8px;width:8px;flex:none;border-radius:50%;background:#303030;border:1px solid #303030}
-.sidebar-clock i.offline{background:none}
+.sidebar-clock i{height:8px;width:8px;flex:none;border-radius:50%;background:var(--good);border:1.5px solid var(--good)}
+.sidebar-clock i.offline{background:none;border-color:var(--bad)}
 .sidebar-clock small{font-size:.7rem;margin-left:auto}
 .sidebar-user{gap:12px;width:100%;text-align:left;padding:14px 6px 5px;border-top:1px solid var(--line)}
 .rail-exit{height:40px;width:40px;justify-content:center;flex:none;box-shadow:var(--low);border-radius:13px}
@@ -66,6 +66,8 @@
 .material-symbol{width:65px;height:46px;display:block;margin:0 auto 8px;filter:drop-shadow(2px 3px 2px #0002) drop-shadow(-2px -2px 1px #fffc)}
 .metric dd,.metric strong{font-size:clamp(1.02rem,14.5cqi,1.62rem);font-variant-numeric:tabular-nums;font-weight:750;letter-spacing:-.028em;line-height:1.25;white-space:nowrap}
 .metric dd small,.metric .unit{font-size:.78rem;color:var(--muted);font-weight:600;letter-spacing:0}
+/* Green stock is in the godown, blue is out in the furnace or at a mill. */
+.metric:after{content:"";display:block;width:20px;height:4px;margin:9px auto 0;border-radius:4px;background:var(--tone,#b9b9b9)}
 /* Empty stages step back so the stock on hand reads first. */
 .weight-number[data-zero]{color:#666;font-weight:560}
 .weight-wait{display:inline-block;width:62%;height:.62em;border-radius:99px;box-shadow:var(--well)}
@@ -81,8 +83,8 @@
 /* Only work that is waiting stands up from the surface. */
 .queue-row[data-waiting]{box-shadow:var(--control);color:var(--ink);font-weight:720}
 .queue-row b{min-width:27px;min-height:27px;display:grid;place-items:center;border-radius:50%;box-shadow:var(--well);font-size:var(--t-small);font-weight:700;font-variant-numeric:tabular-nums}
-.queue-row[data-waiting]>svg:first-child{color:var(--accent)}
-.queue-row b.waiting{background:var(--accent);color:white;box-shadow:none}
+.queue-row[data-waiting]>svg:first-child{color:var(--tone)}
+.queue-row b.waiting{background:var(--tone);color:white;box-shadow:none}
 .queue-row>svg:last-child{color:var(--muted)}
 .recent-panel{container-type:inline-size}
 .recent-panel .panel-heading{padding-block:15px}

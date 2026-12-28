@@ -5,6 +5,7 @@ import { accountNames, displayKg, errorMessage, pkDate, pkInput } from './model'
 import { Pagination, Tabs } from './records';
 import { reportTitles } from './ledger-report';
 import { accountView, lossAccounts, operationTitles, operationView, stockAccounts } from './operation-report';
+import { cellTone, kgTone } from './tone';
 import type { Backend, Doc } from './model';
 import type { MasterData } from './forms';
 import type { LedgerReport, ReportKind } from './ledger-report';
@@ -113,12 +114,12 @@ function LedgerReports({api,data,revision,open,group}:Props & {group:Group}) {
       {report.difference!=null&&<div className="reconcile-content"><div className={'reconcile-result '+(report.difference===0?'balanced':'mismatch')}>
         {report.difference===0?<CheckCircle2 size={22}/>:<AlertCircle size={22}/>}
         <strong>{report.difference===0?'Weights reconcile':'Weight difference found'}</strong><b>{displayKg(report.difference)} kg</b></div></div>}
-      <dl className="report-totals">{report.cards.map(({label,kg})=><div key={label}><dt>{label}</dt><dd>{displayKg(kg)} <small>kg</small></dd></div>)}</dl>
+      <dl className="report-totals">{report.cards.map(({label,kg,tone})=><div key={label} data-tone={kgTone(tone,kg)}><dt>{label}</dt><dd>{displayKg(kg)} <small>kg</small></dd></div>)}</dl>
       <p className="report-note">{report.note}</p>
       <div className="table-wrap" role="region" aria-label="Selected ledger report table" tabIndex={0} aria-busy={feed.loading}>
         <table className="records report-table"><thead><tr>{table.headings.map((heading,index)=>
           <th key={heading} scope="col" className={index>=table.numericStart?'report-number':undefined}>{heading}</th>)}</tr></thead><tbody>
-        {table.rows.slice(page,page+50).map((row,i)=><tr key={i}>{row.cells.map((lines,index)=><td key={index} data-label={table.headings[index]} className={index>=table.numericStart?'report-number number':undefined}>
+        {table.rows.slice(page,page+50).map((row,i)=><tr key={i}>{row.cells.map((lines,index)=><td key={index} data-label={table.headings[index]} data-tone={cellTone(table.tones?.[index],lines[0])} className={index>=table.numericStart?'report-number number':undefined}>
           {index===0&&row.id?<button className="link-button" onClick={()=>open(row.id!)}>{lines[0]}</button>:
            index===1&&row.lotId?<button className="link-button" onClick={()=>open(row.lotId!)}>{lines[0]}</button>:<span>{lines[0]}</span>}
           {lines.slice(1).map((line,n)=><small key={n}>{line}</small>)}</td>)}</tr>)}

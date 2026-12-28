@@ -2,6 +2,8 @@ import { accountNames, displayKg, kindNames, pkStamp, statusNames } from './mode
 import type { Account, Kind } from './model';
 import { reportNote, reportTable, reportTitles, reportTotals } from './ledger-report.ts';
 import type { LedgerReport } from './ledger-report';
+import { accountTone } from './tone.ts';
+import type { ColumnTone, Tone } from './tone';
 
 export const operationTitles = {
   production:'Production', slips:'Scrap register', godown:'Godown stock', untared:'Untared loads',
@@ -21,8 +23,8 @@ export type OperationReport={from:string|null;through:string;summary:Record<stri
 );
 export type ReportView={
   title:string;name:string;from:string|null;through:string;note:string;
-  cards:{label:string;kg:number}[];difference?:number;
-  table:{headings:string[];numericStart:number;widths:number[];rows:{id?:string;lotId?:string;cells:string[][]}[]};
+  cards:{label:string;kg:number;tone?:Tone}[];difference?:number;
+  table:{headings:string[];numericStart:number;tones?:ColumnTone[];widths:number[];rows:{id?:string;lotId?:string;cells:string[][]}[]};
 };
 
 export function accountView(report:LedgerReport):ReportView {
@@ -33,6 +35,10 @@ export function accountView(report:LedgerReport):ReportView {
   };
 }
 
+const cardTones:Record<string,Tone>={
+  gross:'blue',pending:'red',tare:'red',net:'green',intake:'green',wire:'green',melting:'red',rolling:'red',drawing:'red',difference:'red',
+  melted:'blue',produced:'green',dispatched:'blue',received:'green',drawn:'green',danda:'blue',sarya:'green',wastage:'red',
+};
 const documentCell=(row:BaseRow)=>[row.number,pkStamp(row.at)];
 const weights=(...values:(number|null)[])=>values.map(kg=>[displayKg(kg)]);
 export function operationView(report:OperationReport,selection=''):ReportView {
@@ -40,7 +46,7 @@ export function operationView(report:OperationReport,selection=''):ReportView {
   const title=operationTitles[kind];
   const base={title,from,through,name:selection||title};
   function cards(labels:Record<string,string>){
-    return Object.entries(labels).map(([key,label])=>({label,kg:s[key]}));
+    return Object.entries(labels).map(([key,label])=>({label,kg:s[key],tone:cardTones[key]}));
   }
   switch(report.kind){
     case 'slips':case 'untared':{
@@ -49,7 +55,7 @@ export function operationView(report:OperationReport,selection=''):ReportView {
         note:pending?'Currently awaiting tare, by unloading date. Gross weight is excluded from net stock.':
           'Slips by unloading date with current status and latest weights. Gross includes pending loads. Tare and net totals cover finalized slips only.',
         cards:cards(pending?{pending:'Pending gross'}:{gross:'Gross unloaded',pending:'Pending gross',tare:'Recorded tare',net:'Net scrap'}),
-        table:{headings:['Slip / unloaded','Supplier / scrap type','Current status','Gross','Tare','Net'],numericStart:3,
+        table:{headings:['Slip / unloaded','Supplier / scrap type','Current status','Gross','Tare','Net'],numericStart:3,tones:[,,,,'red','green'],
           widths:[155,180,143,96,96,96],rows:report.rows.map(row=>({id:row.id,cells:[
             documentCell(row),[row.supplier,row.scrap_type],[statusNames[row.status]],...weights(row.gross,row.tare,row.net),
           ]}))}};
@@ -57,7 +63,7 @@ export function operationView(report:OperationReport,selection=''):ReportView {
     case 'production':
       return {...base,note:'Each row is a production step. For a Sarya return, input is the Danda accounted for by net Sarya plus actual rolling loss. Dispatch transfers Danda without processing.',
         cards:cards({melted:'Scrap melted',produced:'Danda produced',dispatched:'Danda sent',received:'Sarya received',drawn:'Wire No. 8 drawn'}),
-        table:{headings:['Document / date','Stage','Source / mill','Input','Output / sent','Loss'],numericStart:3,
+        table:{headings:['Document / date','Stage','Source / mill','Input','Output / sent','Loss'],numericStart:3,tones:[,,,,,'red'],
           widths:[155,140,171,100,100,100],rows:report.rows.map(row=>({id:row.id,cells:[
             documentCell(row),[kindNames[row.kind]],row.mill?[row.source,row.mill]:[row.source],...weights(row.input,row.output,row.loss),
           ]}))}};
@@ -71,7 +77,7 @@ export function operationView(report:OperationReport,selection=''):ReportView {
     case 'movements':
       return {...base,note:'Totals cover the selection. Each running mill balance includes all batches at that mill. Batch balances include movements before the selected period.',
         cards:cards({opening:'Opening Danda',danda:'Danda sent',sarya:'Sarya received',wastage:'Actual wastage',closing:'Closing Danda'}),
-        table:{headings:['Document / date','Batch / mill','Movement','Change','Mill balance','Batch balance'],numericStart:3,
+        table:{headings:['Document / date','Batch / mill','Movement','Change','Mill balance','Batch balance'],numericStart:3,tones:[,,,'signed'],
           widths:[147,157,153,103,103,103],rows:report.rows.map(row=>({id:row.id,lotId:row.lot_id,cells:[
             documentCell(row),[row.lot,row.mill??'—'],[row.entry],...weights(row.kg,row.running_kg,row.batch_kg),
           ]}))}};
@@ -80,8 +86,8 @@ export function operationView(report:OperationReport,selection=''):ReportView {
       return {...base,note:loss?
         'Totals show actual losses during the selected dates. Running totals include prior periods and combine all mills for each stage.':
         'Totals show closing balances through the last day. Melted scrap and wire are cumulative production. Finalized weights and corrections use the unloading date.',
-        cards:(loss?lossAccounts:stockAccounts).filter(key=>key in s).map(key=>({label:accountNames[key],kg:s[key]})),
-        table:{headings:['Document / date','Lot / mill','Movement / account','Change','Running total'],numericStart:3,
+        cards:(loss?lossAccounts:stockAccounts).filter(key=>key in s).map(key=>({label:accountNames[key],kg:s[key],tone:accountTone[key]})),
+        table:{headings:['Document / date','Lot / mill','Movement / account','Change','Running total'],numericStart:3,tones:[,,,loss?'red':'signed'],
           widths:[155,167,218,113,113],rows:report.rows.map(row=>({id:row.id,lotId:row.lot_id,cells:[
             documentCell(row),row.mill?[row.lot,row.mill]:[row.lot],[row.entry,accountNames[row.account]],...weights(row.kg,row.running_kg),
           ]}))}};

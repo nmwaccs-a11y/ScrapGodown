@@ -101,6 +101,7 @@
   .sidebar nav button:not(.active):hover,.tabs button:not(.selected):hover{color:var(--ink);background-color:#ffffff73}
   .button:not(:disabled,.primary):hover,.icon-button:not(:disabled):hover,.demo-selector button:not(:disabled):hover,.profile-popover button:hover,.profile-control:hover{background-color:#f3f3f3}
   .button.primary:not(:disabled):hover{background-color:var(--accent-lift)}
+  .sidebar-user:hover .rail-exit,.photo-preview button:hover{color:var(--bad)}
   .record-row:hover .doc-open-chevron{color:var(--accent)}
   .password-input .icon-button:not(:disabled):hover{background-color:#0000000d}
   .records tbody tr:hover td{background-color:#ffffff80}
