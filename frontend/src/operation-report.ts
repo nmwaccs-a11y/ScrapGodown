@@ -10,7 +10,7 @@ export const operationTitles = {
   movements:'Mill movements', losses:'Stage losses', reconcile:'Reconciliation',
 };
 export type OperationKind=keyof typeof operationTitles;
-export const stockAccounts:Account[]=['scrap','furnace_scrap','melted_scrap','godown_danda','godown_sarya','finished_wire'];
+export const stockAccounts:Account[]=['scrap','furnace_scrap','godown_danda','godown_sarya','finished_wire'];
 export const lossAccounts:Account[]=['melting_loss','rolling_loss','drawing_loss'];
 type BaseRow={id:string;at:string;number:string};
 type SlipRow=BaseRow & {supplier:string;scrap_type:string;status:string;gross:number;tare:number|null;net:number|null};
@@ -31,15 +31,17 @@ export function accountView(report:LedgerReport):ReportView {
   return {
     title:reportTitles[report.kind],name:report.name,from:report.from,through:report.through,
     cards:reportTotals(report),note:reportNote(report),
-    table:{...reportTable(report),widths:report.kind==='mill'?[174,163,81,87,87,87,87]:[225,270,145,126]},
+    table:reportTable(report),
   };
 }
 
 const cardTones:Record<string,Tone>={
-  gross:'blue',pending:'red',tare:'red',net:'green',intake:'green',wire:'green',melting:'red',rolling:'red',drawing:'red',difference:'red',
+  sent:'blue',gross:'blue',pending:'red',tare:'red',net:'green',intake:'green',wire:'green',melting:'red',rolling:'red',drawing:'red',difference:'red',
   melted:'blue',produced:'green',dispatched:'blue',received:'green',drawn:'green',danda:'blue',sarya:'green',wastage:'red',
 };
 const documentCell=(row:BaseRow)=>[row.number,pkStamp(row.at)];
+/** Splits a signed change into its In and Out columns. */
+const inOut=(kg:number)=>[Number(kg)>0?kg:null,Number(kg)<0?-kg:null];
 const weights=(...values:(number|null)[])=>values.map(kg=>[displayKg(kg)]);
 export function operationView(report:OperationReport,selection=''):ReportView {
   const {kind,from,through,summary:s}=report;
@@ -69,27 +71,27 @@ export function operationView(report:OperationReport,selection=''):ReportView {
           ]}))}};
     case 'reconcile':
       return {...base,difference:s.difference,
-        note:'Opening stock plus net scrap must equal closing stock, wire output and the three losses. Internal transfers appear on both sides of the table. Untared loads and cumulative melted scrap are excluded.',
-        cards:cards({opening:'Opening stock',intake:'Net scrap entered',closing:'Closing stock',wire:'Wire No. 8 produced',
+        note:'Opening stock plus net scrap must equal closing stock, wire sent and the three losses. Stock includes Danda at mills and unsent wire. Untared loads are excluded.',
+        cards:cards({opening:'Opening stock',intake:'Net scrap entered',sent:'Wire No. 8 sent',closing:'Closing stock',
           melting:'Melting loss',rolling:'Rolling loss',drawing:'Drawing loss',difference:'Unexplained weight'}),
-        table:{headings:['Material in process','Opening','Added','Removed','Closing'],numericStart:1,widths:[266,125,125,125,125],
+        table:{headings:['Material','Opening','Added','Removed','Closing'],numericStart:1,widths:[266,125,125,125,125],
           rows:report.rows.map(row=>({cells:[[accountNames[row.account]],...weights(row.opening,row.added,row.removed,row.closing)]}))}};
     case 'movements':
       return {...base,note:'Totals cover the selection. Each running mill balance includes all batches at that mill. Batch balances include movements before the selected period.',
         cards:cards({opening:'Opening Danda',danda:'Danda sent',sarya:'Sarya received',wastage:'Actual wastage',closing:'Closing Danda'}),
-        table:{headings:['Document / date','Batch / mill','Movement','Change','Mill balance','Batch balance'],numericStart:3,tones:[,,,'signed'],
-          widths:[147,157,153,103,103,103],rows:report.rows.map(row=>({id:row.id,lotId:row.lot_id,cells:[
-            documentCell(row),[row.lot,row.mill??'—'],[row.entry],...weights(row.kg,row.running_kg,row.batch_kg),
+        table:{headings:['Document / date','Batch / mill','Movement','In','Out','Mill balance','Batch balance'],numericStart:3,tones:[,,,'green','blue'],
+          widths:[140,140,138,87,87,87,87],rows:report.rows.map(row=>({id:row.id,lotId:row.lot_id,cells:[
+            documentCell(row),[row.lot,row.mill??'—'],[row.entry],...weights(...inOut(row.kg),row.running_kg,row.batch_kg),
           ]}))}};
     case 'godown':case 'losses':{
       const loss=kind==='losses';
       return {...base,note:loss?
         'Totals show actual losses during the selected dates. Running totals include prior periods and combine all mills for each stage.':
-        'Totals show closing balances through the last day. Melted scrap and wire are cumulative production. Finalized weights and corrections use the unloading date.',
+        'Totals show the stock left at the end of the last day. Each balance is for its own material. Finalized weights and corrections use the unloading date.',
         cards:(loss?lossAccounts:stockAccounts).filter(key=>key in s).map(key=>({label:accountNames[key],kg:s[key],tone:accountTone[key]})),
-        table:{headings:['Document / date','Lot / mill','Movement / account','Change','Running total'],numericStart:3,tones:[,,,loss?'red':'signed'],
-          widths:[155,167,218,113,113],rows:report.rows.map(row=>({id:row.id,lotId:row.lot_id,cells:[
-            documentCell(row),row.mill?[row.lot,row.mill]:[row.lot],[row.entry,accountNames[row.account]],...weights(row.kg,row.running_kg),
+        table:{headings:['Document / date','Lot / mill','Movement / material',...(loss?['Loss','Running total']:['In','Out','Balance'])],numericStart:3,tones:loss?[,,,'red']:[,,,'green','blue'],
+          widths:loss?[155,167,218,113,113]:[145,140,199,94,94,94],rows:report.rows.map(row=>({id:row.id,lotId:row.lot_id,cells:[
+            documentCell(row),row.mill?[row.lot,row.mill]:[row.lot],[row.entry,accountNames[row.account]],...weights(...(loss?[row.kg]:inOut(row.kg)),row.running_kg),
           ]}))}};
     }
   }

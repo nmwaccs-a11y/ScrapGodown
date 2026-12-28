@@ -9,7 +9,7 @@ import type { Backend, Doc, Lot, Master, Profile, Result } from './model';
 
 export const operationLabels: Record<string,string> = {
   unload:'New scrap slip',finalize:'Finalize tare',charge:'Charge furnace',weigh:'Weigh Danda',issue:'Dispatch Danda',
-  return_sarya:'Record Sarya return',draw:'Draw Wire No. 8',correct_slip:'Correct slip',
+  return_sarya:'Record Sarya return',draw:'Draw Wire No. 8',send_wire:'Send Wire No. 8',correct_slip:'Correct slip',
   master:'Edit master data',invite_staff:'Invite staff',first_admin:'First Admin access',
 };
 export type FormSpec = { operation:string; source?:Doc; master?:{ table:keyof MasterData; entry?:Master } };
@@ -59,6 +59,8 @@ const schemas:Record<string,z.ZodType>={
   return_sarya:z.object({...common,source_id:choose('a dispatched mill batch'),gross:weight('the gross weight',true),tare:weight('the tare weight',true),
     rolling_loss:blankOr('the rolling wastage'),reference:required('a vehicle number').max(120)}),
   draw:z.object({...common,lots:z.array(z.object({id:scope,kg:weight('the Sarya used from each lot')})).min(1,'Select at least one Sarya lot').max(pickLimit),net:weight('the Wire No. 8 produced')}),
+  send_wire:z.object({...common,supplier_id:z.string().transform(v=>v||undefined),party_id:scope.optional(),
+    kg:weight('the Wire No. 8 sent'),reference:required('a vehicle number').max(120)}),
   master:z.object({source_id:scope.optional(),table:z.enum(['staff','suppliers','parties','mills','scrap_types']),
     name:required('a name').max(120),active:z.boolean(),loss_pct:percent('the melting loss'),rolling_wastage_pct:percent('the rolling wastage'),role:z.enum(['admin','unloader']).optional(),description:z.string().max(1000)}),
 };
@@ -116,6 +118,9 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const outstanding=op==='return_sarya'?current?.total?.kg:undefined;
   const unaccounted=outstanding==null||net==null?null:grams(Number(outstanding)-net);
   const remaining=unaccounted==null?null:grams(unaccounted-(Number(form.rolling_loss)||0));
+  // Wire leaves from the oldest drawings first, so only the total matters here.
+  const wireStock=op==='send_wire'?grams((queues.send_wire??[]).reduce((total,item)=>total+available(item),0)):null;
+  const wireLeft=wireStock!==null&&form.kg?.trim()&&Number.isFinite(Number(form.kg))?grams(wireStock-Number(form.kg)):null;
   const preTare=editing&&source?.status==='pre_tare';
   const issuingMill=data.mills.find(mill=>mill.id===form.mill_id);
   const rollingPct=op==='issue'?issuingMill?.rolling_wastage_pct:currentDoc?.data.rolling_wastage_pct;
@@ -140,6 +145,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
     let command=retry;
     if(!command) {
       const tare=op==='unload'?form.tare?.trim():form.tare;
+      if(op==='send_wire'&&!form.supplier_id&&!form.party_id){setMessage('Choose who the wire goes to');return;}
       const validation=schemas[op].safeParse({...form,tare,confirm_pre_tare:slipChoice==='pre_tare',slip_ids:selected,active,
         source_ids:picked.map(item=>item.doc.id),lots:picked.map(item=>({id:item.doc.id,kg:using(item)})),
         source_id:form.source_id||undefined,party_id:form.party_id||undefined,table:master?.table});
@@ -230,8 +236,16 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
             <div className="form-hint">Actual melting loss <strong data-tone={kgTone('red',Number(currentDoc.data.input_kg)-actual)}>{displayKg(Number(currentDoc.data.input_kg)-actual)} kg</strong></div>
             <div className="form-hint">Yield variance <strong data-tone={kgTone('signed',actual-expected)}>{displayKg(actual-expected)} kg</strong></div></>}
         </>}
+        {op==='send_wire'&&<>
+          {select('Supplier','supplier_id',data.suppliers.filter(item=>item.active))}
+          {data.parties.length>0&&select('Other party','party_id',data.parties.filter(item=>item.active))}
+          <p className="field-help">Choose who the wire goes to. Choose both if their scrap slips name both.</p>
+          {numeric('Wire No. 8 sent','kg')}
+          <div className="form-hint">Wire No. 8 in stock <strong data-tone={kgTone('green',wireStock)}>{displayKg(wireStock)} kg</strong></div>
+          {wireLeft!==null&&<div className="form-hint">{wireLeft<0?'More than the wire in stock, by':'Left in stock after this'} <strong data-tone={wireLeft<0?'red':undefined}>{displayKg(Math.abs(wireLeft))} kg</strong></div>}
+        </>}
         {op==='issue'&&select('Rolling mill','mill_id',data.mills.filter(item=>item.active))}
-        {['issue','return_sarya'].includes(op)&&text('Vehicle number','reference','e.g. TRK-042')}
+        {['issue','return_sarya','send_wire'].includes(op)&&text('Vehicle number','reference','e.g. TRK-042')}
         {['unload','finalize','return_sarya','correct_slip'].includes(op)&&<div className="two-fields">
           {op!=='finalize'?numeric('Gross weight','gross'):null}{!preTare&&numeric(op==='unload'?'Tare (optional)':'Tare weight','tare')}
         </div>}

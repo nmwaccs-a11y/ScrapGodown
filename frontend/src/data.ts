@@ -10,6 +10,7 @@ export const work = {
   issue: {kind:'batch',account:'godown_danda',tone:'green',label:'Danda ready to dispatch'},
   return_sarya: {kind:'batch',account:'mill_danda',tone:'blue',label:'Batches with outstanding Danda'},
   draw: {kind:'sarya',account:'godown_sarya',tone:'green',label:'Sarya lots available to draw'},
+  send_wire: {kind:'draw',account:'finished_wire',tone:'green',label:'Wire drawings ready to send'},
 } as const;
 export const visibleWork = ()=>Object.entries(work);
 

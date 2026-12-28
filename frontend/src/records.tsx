@@ -4,7 +4,7 @@ import { displayKg, kindNames, pkStamp, pkTime } from './model';
 import type { Doc } from './model';
 import { useWell } from './ui-presence';
 
-const icons = { slip:FileText, batch:Flame, weigh:Gauge, issue:Truck, sarya:Boxes, draw:Factory };
+const icons = { slip:FileText, batch:Flame, weigh:Gauge, issue:Truck, sarya:Boxes, draw:Factory, wire:Truck };
 
 export function Records({rows,loading,onOpen,compact=false}: {
   rows:Doc[];loading:boolean;onOpen:(id:string)=>void;compact?:boolean;

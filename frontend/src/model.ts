@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export type Role = 'admin' | 'unloader';
-export type Kind = 'slip' | 'batch' | 'weigh' | 'issue' | 'sarya' | 'draw';
+export type Kind = 'slip' | 'batch' | 'weigh' | 'issue' | 'sarya' | 'draw' | 'wire';
 export type Account = 'scrap' | 'furnace_scrap' | 'melted_scrap' | 'godown_danda' | 'mill_danda' | 'godown_sarya' |
   'finished_wire' | 'melting_loss' | 'rolling_loss' | 'drawing_loss';
 export type Profile = { id: string; name: string; role: Role; active: boolean };
@@ -40,20 +40,20 @@ export const roleNames: Record<Role, string> = { admin:'Admin', unloader:'Scrap 
 /** The statuses each kind of document can have, in order. */
 export const kindStatuses: Record<Kind, string[]> = {
   slip:['pre_tare','final','melting','melted'],batch:['melting','danda_ready','melted_no_danda','sent_to_mill','partial_return','returned'],
-  weigh:['weighed'],issue:['sent_to_mill','partial_return','returned'],sarya:['returned','used'],draw:['finished'],
+  weigh:['weighed'],issue:['sent_to_mill','partial_return','returned'],sarya:['returned','used'],draw:['finished'],wire:['sent'],
 };
 export const kindNames: Record<Kind, string> = {
-  slip:'Scrap slip',batch:'Furnace batch',weigh:'Danda weighing',issue:'Danda dispatch',sarya:'Sarya return',draw:'Wire drawing',
+  slip:'Scrap slip',batch:'Furnace batch',weigh:'Danda weighing',issue:'Danda dispatch',sarya:'Sarya return',draw:'Wire drawing',wire:'Wire dispatch',
 };
 export const accountNames: Record<Account, string> = {
   scrap:'Tared scrap in Godown',furnace_scrap:'Scrap in furnace',melted_scrap:'Melted scrap to date',
   godown_danda:'Danda ready to dispatch',mill_danda:'Danda outstanding at mill',godown_sarya:'Sarya available to draw',
-  finished_wire:'Wire No. 8 produced',melting_loss:'Melting loss',rolling_loss:'Rolling loss',drawing_loss:'Drawing loss',
+  finished_wire:'Wire No. 8 in stock',melting_loss:'Melting loss',rolling_loss:'Rolling loss',drawing_loss:'Drawing loss',
 };
 export const statusNames: Record<string,string> = {
   pre_tare:'Untared',final:'Tared in Godown',melting:'Sent to Melting',melted:'Melted',danda_ready:'Danda Ready',
   melted_no_danda:'Melted · no Danda',weighed:'Weighed',sent_to_mill:'Sent to Mill',partial_return:'Partial Sarya return',
-  returned:'Returned',used:'Used',finished:'Finished',active:'Active',inactive:'Inactive',
+  returned:'Returned',used:'Used',finished:'Finished',sent:'Sent',active:'Active',inactive:'Inactive',
 };
 export const displayKg = (weight: unknown) => weight == null ? '—' :
   Number(weight).toLocaleString('en-GB', { minimumFractionDigits: 3, maximumFractionDigits: 3 });

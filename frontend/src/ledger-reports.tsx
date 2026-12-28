@@ -13,7 +13,7 @@ import type { OperationKind, OperationReport, ReportView } from './operation-rep
 
 type Group='reports'|OperationKind;
 type Props={api:Backend;data:MasterData;revision:number;open:(id:string)=>void};
-const tabs:[string,string][]=[['reports','Party & mill PDFs'],...Object.entries(operationTitles)];
+const tabs:[string,string][]=[['reports','Ledgers'],...Object.entries(operationTitles)];
 const dateLabel=(value:string)=>pkDate(value+'T00:00:00+05:00');
 
 export function Ledger(props:Props) {
@@ -25,7 +25,7 @@ export function Ledger(props:Props) {
 function LedgerReports({api,data,revision,open,group}:Props & {group:Group}) {
   const today=pkInput().slice(0,10);
   const byParty=group==='reports';
-  const [kind,setKind]=useState<ReportKind>('mill');
+  const [kind,setKind]=useState<ReportKind>('supplier');
   const [entity,setEntity]=useState('');
   const [from,setFrom]=useState(byParty?today.slice(0,7)+'-01':'');
   const [through,setThrough]=useState(today);
@@ -81,7 +81,7 @@ function LedgerReports({api,data,revision,open,group}:Props & {group:Group}) {
     }catch(e){preview?.close();setExportError(errorMessage(e));}finally{setExporting(false);}
   }
   return <section className="panel report-panel">
-    <header className="panel-heading"><div><h2>{byParty?'Party and mill reports':operationTitles[group]}</h2>
+    <header className="panel-heading"><div><h2>{byParty?'Supplier, party and mill ledgers':operationTitles[group]}</h2>
       <p>Dates include both days in Karachi time.{!byParty?' Leave the start date blank for all earlier records.':''}</p></div></header>
     <div className="filters report-filters">
       {byParty&&<>

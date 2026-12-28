@@ -13,7 +13,7 @@ const tables = new Set(['staff','suppliers','scrap_types','mills','documents','l
 export const connectDemo = () => opening ??= openDemo();
 
 async function openDemo(): Promise<Backend> {
-  const db = new PGlite('idb://scrap-mazdoori-demo-v4', { extensions: { pgcrypto } });
+  const db = new PGlite('idb://scrap-mazdoori-demo-v5', { extensions: { pgcrypto } });
   const schema = await db.query("select to_regclass('public.documents') as installed");
   if (!schema.rows[0] || !(schema.rows[0] as { installed: string }).installed) {
     await db.transaction(async tx=>{

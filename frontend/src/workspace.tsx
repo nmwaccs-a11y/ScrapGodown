@@ -24,16 +24,16 @@ const nav = [
   ['audit','Audit history',History],['settings','Master data & users',Settings2],
 ] as const;
 type Page = typeof nav[number][0];
-const kinds:Partial<Record<Page,Kind[]>> = {slips:['slip'],production:['batch','weigh','draw'],mills:['batch','issue','sarya']};
+const kinds:Partial<Record<Page,Kind[]>> = {slips:['slip'],production:['batch','weigh','draw','wire'],mills:['batch','issue','sarya']};
 const registerNames:Record<Kind,string>={slip:'Scrap slips',batch:'Furnace batches',weigh:'Danda weighings',
-  issue:'Danda dispatches',sarya:'Sarya returns',draw:'Wire drawings'};
+  issue:'Danda dispatches',sarya:'Sarya returns',draw:'Wire drawings',wire:'Wire dispatches'};
 const actions:Partial<Record<Page,string[]>> = {
-  overview:['unload','charge'],slips:['unload','finalize'],production:['charge','weigh','draw'],mills:['issue','return_sarya'],
+  overview:['unload','charge'],slips:['unload','finalize'],production:['charge','weigh','draw','send_wire'],mills:['issue','return_sarya'],
 };
 const description:Record<Page,string> = {
   overview:'Track scrap, mill handoffs, and finished wire across your operation.',
   slips:'Create unloading slips, finalize tare, and retrieve signed versions.',
-  production:'Follow furnace charges, weighed Danda, and finished Wire No. 8.',
+  production:'Follow furnace charges, weighed Danda, and Wire No. 8 drawn and sent.',
   mills:'Dispatch Danda and record Sarya directly against the dispatched batch.',
   ledgers:'Review material movements and balances. Download or print the full selection as a PDF.',
 
@@ -49,7 +49,7 @@ const balanceLabels:Record<typeof balanceAccounts[number],string>={
 };
 const productionLabels={scrap_melted:'Scrap melted',danda_produced:'Danda produced',danda_dispatched:'Danda sent to mills',
   sarya_received:'Sarya received',wire_produced:'Wire No. 8 drawn'};
-const workIcons:Record<string,typeof Boxes>={finalize:FileText,charge:Flame,weigh:Gauge,issue:Truck,return_sarya:Archive,draw:Factory};
+const workIcons:Record<string,typeof Boxes>={finalize:FileText,charge:Flame,weigh:Gauge,issue:Truck,return_sarya:Archive,draw:Factory,send_wire:Truck};
 const productionStages:Account[]=['furnace_scrap','godown_danda','mill_danda','godown_sarya','finished_wire'];
 const initial = (name:string)=>name.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
 

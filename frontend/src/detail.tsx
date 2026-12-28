@@ -12,7 +12,7 @@ const verifyTone = (text:string):Tone|undefined => /^(Signature verified|Valid)/
 
 export function Status({ status }: { status: string }) {
   const shape = status==='pre_tare' ? 'pending' : status==='melted_no_danda' ? 'lost' :
-    ['melting','sent_to_mill','partial_return'].includes(status) ? 'in-transit' :
+    ['melting','sent_to_mill','partial_return','sent'].includes(status) ? 'in-transit' :
     ['finished','returned','active','final','danda_ready','weighed'].includes(status) ? 'ready' :
     status==='inactive' ? 'inactive' : 'neutral';
   return <span className={'status ' + shape} data-tone={statusTone(status)}><i aria-hidden="true"/>{statusNames[status] ?? status.replaceAll('_',' ')}</span>;
@@ -27,7 +27,7 @@ const fieldTones:Record<string,ColumnTone> = {tare:'red',actual_loss:'red',rolli
 const labels: Record<string, string> = {
   gross:'Gross weight',tare:'Tare weight',net:'Net weight',kg:'Weight',input_kg:'Input weight',actual_danda:'Actual Danda',
   expected_danda:'Expected Danda',actual_loss:'Actual melting loss',expected_loss:'Expected melting loss',yield_variance:'Yield variance',
-  rolling_loss:'Actual rolling wastage',expected_rolling_loss:'Expected rolling wastage',rolling_wastage_pct:'Expected rolling wastage (%)',drawing_loss:'Drawing loss',scrap_type:'Scrap type',source_number:'Source document',reference:'Vehicle number',mill_name:'Mill',
+  rolling_loss:'Actual rolling wastage',expected_rolling_loss:'Expected rolling wastage',rolling_wastage_pct:'Expected rolling wastage (%)',drawing_loss:'Drawing loss',scrap_type:'Scrap type',source_number:'Source document',reference:'Vehicle number',mill_name:'Mill',supplier:'Supplier',party:'Other party',
 };
 export type SlipScan = { version:number; seal:string; details:string|null };
 // Slips printed before the QR held plain text carry a link with these details.
@@ -147,7 +147,7 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
         {image && <p className="notice">{image}</p>}
       </> : doc.kind === 'slip' ? !error && <div className="slip-waiting" role="status"><span className="sr-only">Loading slip…</span></div> : <dl className="document-fields">{Object.entries(doc.data).filter(([key,value])=>key!=='items'&&key!=='photos'&&value!=null&&value!=='').map(([key,value])=>
         <div key={key}><dt>{labels[key]??key.replaceAll('_',' ')}</dt><dd data-tone={kgTone(fieldTones[key],value)}>{weightFields.includes(key)?displayKg(value)+' kg':key==='rolling_wastage_pct'?displayKg(value)+'%':String(value)}</dd></div>)}</dl>}
-      {Array.isArray(doc.data.items) && <div className="trace"><h3>{doc.kind==='issue'?'Danda batches dispatched':doc.kind==='draw'?'Sarya lots used':'Charged slips and loss snapshots'}</h3>{doc.data.items.map(item=>
+      {Array.isArray(doc.data.items) && <div className="trace"><h3>{doc.kind==='issue'?'Danda batches dispatched':doc.kind==='draw'?'Sarya lots used':doc.kind==='wire'?'Wire drawings sent':'Charged slips and loss snapshots'}</h3>{doc.data.items.map(item=>
         <button key={item.id} onClick={()=>onOpen(item.id)}><b>{item.number}</b><span>{displayKg(item.kg)} kg{item.loss_pct!=null&&' · '+displayKg(item.loss_pct)+'%'}</span><ExternalLink size={15}/></button>)}</div>}
       {[['Source records',sources.filter(entry=>!Array.isArray(doc.data.items)||!doc.data.items.some(item=>item.id===entry.id))],['Downstream records',children]].map(([title, entries])=>Array.isArray(entries) && entries.length>0 &&
         <div className="trace" key={String(title)}><h3>{String(title)}</h3>{(entries as Doc[]).map(entry=>
