@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { connect, demo } from './backend';
 import { errorMessage } from './model';
 import type { Backend, Profile } from './model';
-import { Brand, Workspace } from './workspace';
+import { Brand, Workspace, balanceAccounts } from './workspace';
+import { MaterialSymbol } from './material-symbol';
 import { ButtonSounds, SoundToggle } from './button-sounds';
 import { demoPassword } from '../scripts/fixtures.mjs';
 import '@fontsource-variable/manrope';
@@ -12,6 +13,8 @@ import './style.css';
 import './ui-shell.css';
 import './ui-controls.css';
 import './ui-motion.css';
+
+const stageNames=['Scrap','Furnace','Danda','Mill','Sarya','Wire No. 8'];
 
 function App() {
   const params = new URLSearchParams(location.search);
@@ -82,6 +85,10 @@ function App() {
   }
   if(api&&user)return <Workspace key={user.id+user.role} api={api} user={user} onLogout={()=>void logout()}/>;
   return <main className="auth-layout">
+    <section className="auth-story" aria-label="About this workspace"><Brand/>
+      <p className="auth-lead">Track scrap, mill handoffs, and finished wire across your operation.</p>
+      <ol className="stage-line">{balanceAccounts.map((account,index)=><li key={account}><MaterialSymbol account={account}/><span>{stageNames[index]}</span></li>)}</ol>
+    </section>
     <section className="auth-form-side" aria-labelledby="signin-title"><div className="auth-brand"><Brand/></div>
       <div className="signin">
         <div className="signin-heading">

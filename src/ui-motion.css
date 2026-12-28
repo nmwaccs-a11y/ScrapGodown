@@ -1,11 +1,38 @@
-/* Stable registers, tactile presses and directional disclosure. */
-:root{--rail-speed:235ms;--rail-ease:cubic-bezier(.2,.78,.2,1)}
+/* Motion explains a change: what was pressed, where a sheet came from, which view is open.
+   Weights never animate. Transitions can be reversed halfway; the one keyframe entrance plays once per sign-in. */
+:root{
+  --ease-in-out:cubic-bezier(.77,0,.175,1);--ease-drawer:cubic-bezier(.32,.72,0,1);
+  --rail-speed:235ms;--rail-ease:cubic-bezier(.2,.78,.2,1)
+}
 .desktop-rail-toggle svg{grid-area:1/1}
 .rail-toggle-compact,.shell[data-rail=compact] .rail-toggle-open{opacity:0}
 .shell[data-rail=compact] .rail-toggle-compact{opacity:1}
 .profile-popover{transform-origin:top right}
+.filter-toggle[aria-expanded=true]>svg:last-child,.profile-control[aria-expanded=true]>svg{rotate:180deg}
+.overlay[data-closing],.toast[data-closing],.profile-popover[data-closing]{pointer-events:none}
 .spin{animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+@keyframes arrive{from{opacity:0;transform:translateY(12px)}}
+@keyframes appear{from{opacity:0}}
+
+/* Fades and color. These stay on when reduced motion is requested. */
+.dim{transition:opacity 260ms var(--ease-out),visibility 260ms}
+.dim:not([data-open]){transition-duration:200ms}
+.button,.icon-button,.profile-control,.demo-selector button,.profile-popover button,.queue-row,.trace button,.tabs button,.sidebar nav button{
+  transition:transform 160ms var(--ease-out),box-shadow 180ms ease,background-color 160ms ease,color 160ms ease
+}
+.records tbody td,.check-row{transition:background-color 120ms ease}
+.text-button,.link-button{transition:text-decoration-color 140ms ease}
+.field :is(input,select,textarea),.filter :is(input,select),.search-box{transition:border-color 160ms ease,background-color 160ms ease,color 160ms ease}
+.page-view,.report-content,.form-hint,.dialog-foot .notice,.auth-fields .notice,.document-detail>*{transition:opacity 200ms var(--ease-out),transform 200ms var(--ease-out)}
+.dialog,.toast,.profile-popover{transition:opacity 200ms var(--ease-out),transform 200ms var(--ease-out)}
+:is(.dialog,.toast,.profile-popover)[data-closing],.overlay[data-closing] .dialog{opacity:0}
+@starting-style{
+  .page-view,.report-content,.form-hint,.dialog-foot .notice,.auth-fields .notice,.document-detail>*,.dialog,.toast,.profile-popover{opacity:0}
+}
+.shell[data-arriving] .page-view{transition:none}
+.shell[data-arriving] .page-view>*{animation:appear 300ms var(--ease-out) both}
+
 @media(min-width:861px) and (prefers-reduced-motion:no-preference){
   .shell[data-rail-motion=true]{transition:grid-template-columns var(--rail-speed) var(--rail-ease)}
   .shell[data-rail-motion=true] .sidebar :is(.rail-label,.brand-name,.rail-caption,.rail-status,.rail-time,.rail-user-text){
@@ -17,30 +44,73 @@
   .desktop-rail-toggle svg{transition:opacity 133ms var(--rail-ease)}
 }
 @media(max-width:860px) and (prefers-reduced-motion:no-preference){
-  .sidebar{transition:transform 225ms var(--rail-ease),visibility 225ms}
+  .sidebar{transition:transform 200ms var(--ease-drawer),visibility 200ms}
+  .sidebar.mobile-open{transition-duration:300ms}
 }
 @media(prefers-reduced-motion:no-preference){
-  .button,.icon-button,.profile-control,.demo-selector button,.filter-drawer summary,.profile-popover button,.queue-row{
-    transition:transform 160ms var(--ease-out)
-  }
-  :is(.button,.icon-button,.profile-control,.demo-selector button,.filter-drawer summary,.profile-popover button):active:not(:disabled,:focus-visible){transform:scale(.97)}
-  .queue-row:active:not(:focus-visible){transform:scale(.99)}
-  .profile-popover,.dialog,.toast{transition:opacity 200ms var(--ease-out),transform 200ms var(--ease-out)}
+  /* The well is a contained leaf, so changing its width repaints only itself. */
+  .well{transition:transform 260ms var(--ease-in-out),width 260ms var(--ease-in-out)}
+  :is(.button,.icon-button,.profile-control,.demo-selector button,.profile-popover button,.tabs button,.trace button):active:not(:disabled,:focus-visible){transform:scale(.97)}
+  .queue-row:active:not(:focus-visible){transform:scale(.985)}
+  .queue-row>svg:last-child,.text-button svg:last-child:not(:first-child),.doc-open-chevron,.sign-in-button svg:last-child{transition:transform 180ms var(--ease-out)}
+  .filter-toggle>svg:last-child,.profile-control>svg{transition:rotate 200ms var(--ease-out)}
+  .sync-button svg{transition:rotate 600ms var(--ease-out)}
+  .filter-fold{transition:grid-template-rows 220ms var(--ease-out),visibility 220ms}
+  .dialog{transition:transform 320ms var(--ease-drawer)}
+  .overlay[data-closing] .dialog{opacity:1;transform:translateX(100%);transition-duration:210ms}
+  .overlay[data-swap] .dialog{transition:opacity 180ms var(--ease-out),transform 180ms var(--ease-out)}
+  .toast[data-closing]{transform:translateY(10px);transition-duration:160ms}
+  .profile-popover[data-closing]{transform:scale(.97);transition-duration:130ms}
   @starting-style{
-    .profile-popover{opacity:0;transform:scale(.96)}
-    .dialog{opacity:0;transform:translateX(16px)}
-    .toast{opacity:0;transform:translateY(8px)}
+    .page-view{transform:translateY(6px)}
+    .dialog{opacity:1;transform:translateX(100%)}
+    .overlay[data-swap] .dialog{opacity:0;transform:translateX(14px)}
+    .toast{transform:translateY(12px)}
+    .profile-popover{transform:scale(.95)}
+    :is(.form-hint,.dialog-foot .notice,.auth-fields .notice){transform:translateY(-4px)}
+  }
+  /* First view after sign-in: the heading leads, then the material line fills in order. */
+  .shell[data-arriving] .page-view>*{animation:arrive 420ms var(--ease-out) both}
+  .shell[data-arriving] .page-view>:nth-child(2){animation-delay:50ms}
+  .shell[data-arriving] .page-view>:nth-child(3){animation-delay:90ms}
+  .auth-form-side,.auth-story>*{animation:arrive 480ms var(--ease-out) both}
+  .auth-story>:nth-child(2){animation-delay:60ms}
+  .auth-story>:nth-child(3){animation-delay:110ms}
+  .stage-line .material-symbol{animation:arrive 420ms var(--ease-out) both}
+  .stage-line li:nth-child(1) .material-symbol{animation-delay:190ms}
+  .stage-line li:nth-child(2) .material-symbol{animation-delay:260ms}
+  .stage-line li:nth-child(3) .material-symbol{animation-delay:320ms}
+  .stage-line li:nth-child(4) .material-symbol{animation-delay:370ms}
+  .stage-line li:nth-child(5) .material-symbol{animation-delay:410ms}
+  .stage-line li:nth-child(6) .material-symbol{animation-delay:440ms}
+}
+/* The themed select list opens from its field. */
+@supports (appearance:base-select) and selector(::picker(select)){
+  :is(.field,.filter) select::picker(select){opacity:0;transition:opacity 150ms var(--ease-out),transform 150ms var(--ease-out),display 150ms allow-discrete,overlay 150ms allow-discrete}
+  :is(.field,.filter) select:open::picker(select){opacity:1}
+  :is(.field,.filter) select::picker-icon{transition:rotate 180ms var(--ease-out)}
+  @starting-style{:is(.field,.filter) select:open::picker(select){opacity:0}}
+  @media(prefers-reduced-motion:no-preference){
+    :is(.field,.filter) select::picker(select){transform:translateY(-6px)}
+    :is(.field,.filter) select:open::picker(select){transform:none}
+    @starting-style{:is(.field,.filter) select:open::picker(select){transform:translateY(-6px)}}
   }
 }
 @media(hover:hover) and (pointer:fine){
-  .queue-row:hover,.sidebar nav button:not(.active):hover,.tabs button:not(.selected):hover{box-shadow:var(--control);color:var(--ink)}
-  .button:not(:disabled):hover,.icon-button:not(:disabled):hover,.demo-selector button:not(:disabled):hover,.profile-control:hover{background-color:#efefef}
-  .button.primary:not(:disabled):hover{background-color:#353535}
-  .records tbody tr:hover td{background-color:#00000006}
-  .text-button:hover,.link-button:hover,.doc-button:hover strong{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px}
-  .check-row:hover,.trace button:hover{background:#ffffff4d}
+  .queue-row:hover,.queue-row[data-waiting]:hover{box-shadow:var(--control);color:var(--ink);background-color:#efefef}
+  .sidebar nav button:not(.active):hover,.tabs button:not(.selected):hover{color:var(--ink);background-color:#ffffff73}
+  .button:not(:disabled,.primary):hover,.icon-button:not(:disabled):hover,.demo-selector button:not(:disabled):hover,.profile-popover button:hover,.profile-control:hover{background-color:#f3f3f3}
+  .button.primary:not(:disabled):hover{background-color:#3a3a3a}
+  .password-input .icon-button:not(:disabled):hover{background-color:#0000000d}
+  .records tbody tr:hover td{background-color:#ffffff80}
+  .text-button:hover,.link-button:hover{text-decoration-color:currentColor}
+  .check-row:hover,.trace button:hover{background-color:#ffffff73}
+  .field :is(input,select,textarea):not(:disabled):hover,.filter :is(input,select):hover,.search-box:hover{border-color:#00000040}
+  @media(prefers-reduced-motion:no-preference){
+    :is(.queue-row,.sign-in-button:not(:disabled)):hover>svg:last-child,.text-button:hover svg:last-child:not(:first-child),.record-row:hover .doc-open-chevron{transform:translateX(3px)}
+  }
 }
-:is(.secondary,.icon-button,.demo-selector button,.profile-control,.profile-popover button,.queue-row,.trace button,.filter-drawer summary,.tabs button,.sidebar nav button):active:not(:disabled){
+:is(.secondary,.icon-button,.demo-selector button,.profile-control,.profile-popover button,.queue-row,.trace button):active:not(:disabled){
   box-shadow:var(--inset);background:var(--surface)
 }
 .button.primary:active:not(:disabled){box-shadow:inset 3px 4px 7px #0009,inset -2px -2px 6px #fff2}

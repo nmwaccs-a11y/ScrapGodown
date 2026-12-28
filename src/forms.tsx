@@ -60,8 +60,8 @@ function PhotoPreview({file,onRemove}:{file:File;onRemove:()=>void}) {
     <button type="button" className="icon-button" aria-label={'Remove '+file.name} onClick={onRemove}><X size={15}/></button></div>;
 }
 
-export function OperationForm({api,user,spec,queues,data,onClose,onSaved}:
-  {api:Backend;user:Profile;spec:FormSpec;queues:Record<string,QueueItem[]>;data:MasterData;onClose:()=>void;onSaved:(result:Result)=>void}) {
+export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing=false,swapped=false}:
+  {closing?:boolean;swapped?:boolean;api:Backend;user:Profile;spec:FormSpec;queues:Record<string,QueueItem[]>;data:MasterData;onClose:()=>void;onSaved:(result:Result)=>void}) {
   const {operation:op,master,source}=spec;
   const editing=op==='correct_slip';
   const originalTime=editing&&source?new Date(Date.parse(source.occurred_at)+5*3600_000).toISOString().slice(0,19):undefined;
@@ -78,7 +78,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved}:
   const [key,setKey]=useState(()=>crypto.randomUUID());
   const [choosingSlip,setChoosingSlip]=useState(false);
   const [saving,setSaving]=useState(false);
-  const dialogFocus=useFocusSurface<HTMLElement>(true,()=>{if(!saving)onClose();});
+  const dialogFocus=useFocusSurface<HTMLElement>(!closing,()=>{if(!saving)onClose();});
   const [message,setMessage]=useState('');
   const [retry,setRetry]=useState<Command|null>(null);
   const [inviting,setInviting]=useState(false);
@@ -166,11 +166,11 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved}:
   const select=(label:string,field:string,entries:{id:string;name:string}[])=><label className="field" key={field}><span>{label}</span>
     <select value={form[field]??''} onChange={e=>change(field,e.target.value)}><option value="">Select {label.toLowerCase()}</option>
       {entries.map(entry=><option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>;
-  return <div className="overlay" onClick={()=>!saving&&onClose()}><section ref={dialogFocus} className="dialog operation-dialog" role="dialog" aria-modal="true" aria-labelledby="form-title" aria-busy={saving} tabIndex={-1} onClick={e=>e.stopPropagation()}>
+  return <div className="overlay" data-closing={closing||undefined} data-swap={swapped||undefined} inert={closing} onClick={()=>!saving&&onClose()}><section ref={dialogFocus} className="dialog operation-dialog" role="dialog" aria-modal="true" aria-labelledby="form-title" aria-busy={saving} tabIndex={-1} onClick={e=>e.stopPropagation()}>
     <header className="dialog-head"><div><h2 id="form-title">
       {master?(master.entry?'Edit ':'Add ')+master.table.replace('_',' '):operationLabels[op]}</h2></div>
       <button type="button" onClick={onClose} disabled={saving} className="icon-button" aria-label="Close form" data-initial-focus><X size={20}/></button></header>
-    <form onSubmit={event=>{event.preventDefault();void save();}} noValidate>
+    <form className="dialog-form" onSubmit={event=>{event.preventDefault();void save();}} noValidate>
       <fieldset disabled={saving||!!retry} className="dialog-body form-fields">
         {source&&<div className="form-hint"><strong>{source.number}</strong></div>}
         {sourceLabels[op]&&!source&&select(sourceLabels[op],'source_id',(queues[op]??[]).map(({doc,total})=>({id:doc.id,
@@ -243,7 +243,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved}:
           {choosingSlip&&!retry&&!saving?<>
             <button className="button secondary" type="button" onClick={()=>void save('pre_tare')}>Save Pre-Tare Slip</button>
             <button className="button primary" type="button" onClick={()=>void save('final')}>Save Final Slip</button>
-          </>:<button className="button primary" disabled={saving||inviting} type="submit">{saving?<><LoaderCircle size={17} className="spin"/> Saving…</>:
+          </>:<button className="button primary save-button" disabled={saving||inviting} type="submit">{saving?<><LoaderCircle size={17} className="spin"/> Saving…</>:
             retry?'Retry same save':<><Check size={17}/> Save record</>}</button>}</div>
       </footer>
     </form>

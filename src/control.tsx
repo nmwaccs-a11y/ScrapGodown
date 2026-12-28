@@ -32,10 +32,10 @@ export function Settings({data,form,user}:Props) {
       <p>{user.role==='admin'?'Manage the records and access used across the operation.':'Review master data and edit existing records where permitted.'}</p></div>
       {user.role==='admin'&&<button className="button primary" onClick={()=>form({operation:'master',master:{table:tab}})}><Plus size={17}/> Add {tab==='staff'?'staff':'record'}</button>}</div>
       <div className="table-wrap" role="region" aria-label="Master data table" tabIndex={0}><table className="records"><thead><tr><th>Name</th><th>Status</th>{tab==='staff'&&<th>Role</th>}
-        {tab==='scrap_types'&&<><th>Melting wastage (%)</th><th>Description</th></>}{tab==='mills'&&<th>Rolling wastage (%)</th>}<th><span className="sr-only">Edit</span></th></tr></thead><tbody>
+        {tab==='scrap_types'&&<><th>Melting wastage (%)</th><th>Description</th></>}{tab==='mills'&&<th>Rolling wastage (%)</th>}<th className="row-action"><span className="sr-only">Edit</span></th></tr></thead><tbody>
         {entries.map(entry=><tr key={entry.id}><td>{entry.name}</td><td data-label="Status"><Status status={entry.active?'active':'inactive'}/></td>
           {tab==='staff'&&<td data-label="Role">{entry.role?roleNames[entry.role]:'—'}</td>}
-          {tab==='scrap_types'&&<><td data-label="Melting wastage (%)">{displayKg(entry.loss_pct)}</td><td data-label="Description">{entry.description||'—'}</td></>}{tab==='mills'&&<td data-label="Rolling wastage (%)">{displayKg(entry.rolling_wastage_pct)}</td>}<td>{(user.role==='admin'||tab!=='scrap_types')&&<button className="text-button" onClick={()=>form({operation:'master',master:{table:tab,entry}})}>Edit</button>}</td></tr>)}
+          {tab==='scrap_types'&&<><td data-label="Melting wastage (%)">{displayKg(entry.loss_pct)}</td><td data-label="Description">{entry.description||'—'}</td></>}{tab==='mills'&&<td data-label="Rolling wastage (%)">{displayKg(entry.rolling_wastage_pct)}</td>}<td className="row-action">{(user.role==='admin'||tab!=='scrap_types')&&<button className="text-button" onClick={()=>form({operation:'master',master:{table:tab,entry}})}>Edit</button>}</td></tr>)}
       </tbody></table>{!entries.length&&<div className="empty">No entries yet.</div>}</div></section>
   </>;
 }

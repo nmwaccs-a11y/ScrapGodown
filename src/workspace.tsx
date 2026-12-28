@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Archive, Boxes, CalendarDays, ChevronDown, ChevronRight, Factory, FileText, Flame, Gauge, History, LayoutDashboard,
   LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCcw, Search, Settings2, Truck, WifiOff, X } from 'lucide-react';
 import { demo } from './backend';
@@ -14,6 +14,7 @@ import { displayKg, errorMessage, pkDate, pkUtc, roleNames, statusNames } from '
 import type { Account, Backend, Doc, Kind, Profile, Result, Total } from './model';
 import { Pagination, Records, Tabs } from './records';
 import { useFocusSurface } from './ui-focus';
+import { useLinger, useScrollLock, useWell } from './ui-presence';
 import { DESKTOP_RAIL_QUERY, readRailPreference, writeRailPreference } from './rail-preference';
 
 const nav = [
@@ -38,9 +39,10 @@ const description:Record<Page,string> = {
   audit:'Review changes recorded by the server.',settings:'Manage staff access and operational master data.',
 };
 const empty:MasterData={suppliers:[],parties:[],scrap_types:[],mills:[],staff:[]};
+const exitMs=220;
 const blank={number:'',kind:'',status:'',supplier:'',type:'',mill:'',from:'',until:''};
 type FilterKey = keyof typeof blank;
-const balanceAccounts=['scrap','furnace_scrap','godown_danda','mill_danda','godown_sarya','finished_wire'] as const;
+export const balanceAccounts=['scrap','furnace_scrap','godown_danda','mill_danda','godown_sarya','finished_wire'] as const;
 const balanceLabels:Record<typeof balanceAccounts[number],string>={
   scrap:'Tared scrap',furnace_scrap:'In furnace',godown_danda:'Danda ready',mill_danda:'Danda at mill',godown_sarya:'Sarya available',finished_wire:'Wire No. 8',
 };
@@ -60,8 +62,19 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
   const [profileMenu,setProfileMenu]=useState(false);
   const [compactRail,setCompactRail]=useState(readRailPreference);
   const [railMotion,setRailMotion]=useState(false);
+  const [arriving,setArriving]=useState(true);
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const [turns,setTurns]=useState(0);
+  const accountMenu=useRef<HTMLDivElement>(null);
   const [railHint,setRailHint]=useState<{label:string;top:number;left:number}>();
   const navFocus=useFocusSurface<HTMLElement>(menu,()=>setMenu(false));
+  const {track:railTrack,well:railWell}=useWell<HTMLDivElement>(page);
+  useEffect(()=>{const timer=setTimeout(()=>setArriving(false),900);return()=>clearTimeout(timer);},[]);
+  useEffect(()=>{
+    if(!profileMenu)return;
+    const outside=(event:PointerEvent)=>{if(!accountMenu.current?.contains(event.target as Node))setProfileMenu(false);};
+    document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside);
+  },[profileMenu]);
   useEffect(()=>{
     const desktop=window.matchMedia(DESKTOP_RAIL_QUERY);
     const close=()=>{if(desktop.matches)setMenu(false);setRailHint(undefined);};
@@ -100,6 +113,15 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
   const [scan,setScan]=useState<SlipScan & {id:string}>();
   const [toast,setToast]=useState('');
   const [retrying,setRetrying]=useState(false);
+  const [notice,noticeClosing]=useLinger(toast,exitMs);
+  const [accountOpen,accountClosing]=useLinger(profileMenu,160);
+  const [sheet,sheetClosing]=useLinger(form?{form}:detail?{detail}:null,exitMs);
+  const sheetKey=!sheet?'':'form' in sheet?'form/'+sheet.form?.operation+sheet.form?.source?.id:'detail/'+sheet.detail?.id;
+  // One sheet replacing another changes in place, without a second slide from the edge.
+  const lastSheet=useRef({key:'',swapped:false});
+  if(lastSheet.current.key!==sheetKey)lastSheet.current={key:sheetKey,swapped:lastSheet.current.key!==''};
+  const sheetMotion={closing:sheetClosing,swapped:lastSheet.current.swapped};
+  useScrollLock(Boolean(form||detail||menu));
   const pending=localStorage.getItem(pendingKey(user.id));
   const refresh=()=>setRevision(value=>value+1);
   useEffect(()=>{
@@ -133,7 +155,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
     p_type:filters.type||null,p_mill:filters.mill||null,p_from:filters.from?pkUtc(filters.from+'T00:00'):null,
     p_until:filters.until?new Date(Date.parse(pkUtc(filters.until+'T00:00'))+86400_000).toISOString():null,p_offset:offset,
   }):[],[api,page,revision,filters,category,offset]);
-  function go(target:Page){setPage(target);setMenu(false);setRailHint(undefined);setSearch('');setFilters(blank);setOffset(0);window.scrollTo(0,0);}
+  function go(target:Page){setPage(target);setMenu(false);setRailHint(undefined);setSearch('');setFilters(blank);setFiltersOpen(false);setOffset(0);window.scrollTo(0,0);}
   function viewPendingTare(){go('slips');setFilters({...blank,status:'pre_tare'});}
   function change(key:FilterKey,value:string){setFilters(current=>({...current,[key]:value}));setOffset(0);}
   async function open(id:string) {
@@ -171,17 +193,18 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
       {entries.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
   const controls={api,user,revision,data:master.data,open:(id:string)=>void open(id),form:setForm};
   const failed=master.issue||totals.issue||queues.issue||docs.issue||production.issue;
-  return <div className="shell" data-rail={compactRail?'compact':'expanded'} data-rail-motion={railMotion||undefined}>
+  return <div className="shell" data-rail={compactRail?'compact':'expanded'} data-rail-motion={railMotion||undefined} data-arriving={arriving||undefined}>
     <a className="skip-link" href="#workspace-content">Skip to content</a>
-    {menu&&<div className="mobile-dim" aria-hidden="true" onClick={()=>setMenu(false)}/>}
+    <div className="dim mobile-dim" data-open={menu||undefined} aria-hidden="true" onClick={()=>setMenu(false)}/>
     <aside id="workspace-navigation" ref={navFocus} className={'sidebar '+(menu?'mobile-open':'')} onScroll={()=>{if(railHint)setRailHint(undefined);}}
       role={menu?'dialog':undefined} aria-modal={menu||undefined} aria-label="Workspace navigation" tabIndex={menu?-1:undefined}>
       <div className="rail-heading"><Brand/>{menu&&<button className="icon-button drawer-close" data-initial-focus
         type="button" aria-label="Close navigation" onClick={()=>setMenu(false)}><X size={21}/></button>}</div>
+      <div className="rail-track" ref={railTrack}><span className="well" ref={railWell} aria-hidden="true"/>
       {[['Operations',access.filter(([id])=>!['audit','settings'].includes(id))],['Administration',access.filter(([id])=>['audit','settings'].includes(id))]]
         .map(([label,items])=>typeof items!=='string'&&items.length>0&&<div key={String(label)} className="rail-group"><div className="nav-title"><span className="rail-caption">{String(label)}</span></div>
-          <nav aria-label={String(label)}>{items.map(([id,title,Icon])=><button type="button" key={id} aria-label={title} aria-current={page===id?'page':undefined}
-            className={page===id?'active':''} {...hintEvents(title)} onClick={()=>go(id)}><Icon className="rail-glyph" size={17} aria-hidden="true"/><span className="rail-label">{title}</span></button>)}</nav></div>)}
+          <nav aria-label={String(label)}>{items.map(([id,title,Icon])=><button type="button" key={id} data-well={id} aria-label={title} aria-current={page===id?'page':undefined}
+            className={page===id?'active':''} {...hintEvents(title)} onClick={()=>go(id)}><Icon className="rail-glyph" size={17} aria-hidden="true"/><span className="rail-label">{title}</span></button>)}</nav></div>)}</div>
       <div className="sidebar-bottom"><div className="sidebar-clock"><i className={online?'':'offline'} aria-hidden="true"/><span className="rail-status">{online?'Workspace online':'Working offline'}</span><small className="rail-time">PKT · UTC+05:00</small></div>
         <button className="sidebar-user" type="button" onClick={onLogout} aria-label="Sign out" {...hintEvents('Sign out')}>
           <span className="rail-exit" aria-hidden="true"><LogOut size={17}/></span><span className="rail-user-text"><strong>{user.name}</strong><small>{roleNames[user.role]}</small></span>
@@ -196,10 +219,10 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
       </button>
       <span>Workspace</span><ChevronRight size={15} aria-hidden="true"/><strong>{name}</strong></div>
       <div className="top-actions">{demo&&<span className="demo-badge"><span>Synthetic </span>demo</span>}
-        <button className="icon-button sync-button" aria-label="Refresh records" onClick={refresh}><RefreshCcw size={17} aria-hidden="true"/></button>
-        <div className="profile-menu"><button className="profile-control" aria-label="Account menu" aria-expanded={profileMenu} onClick={()=>setProfileMenu(!profileMenu)}>
+        <button className="icon-button sync-button" aria-label="Refresh records" onClick={()=>{setTurns(value=>value+1);refresh();}}><RefreshCcw size={17} aria-hidden="true" style={{rotate:turns*-360+'deg'}}/></button>
+        <div className="profile-menu" ref={accountMenu}><button className="profile-control" aria-label="Account menu" aria-expanded={profileMenu} onClick={()=>setProfileMenu(!profileMenu)}>
           <span className="avatar" aria-hidden="true">{initial(user.name)}</span><span className="profile-role">{roleNames[user.role]}</span><ChevronDown size={14} aria-hidden="true"/></button>
-          {profileMenu&&<div className="profile-popover"><strong>{user.name}</strong><small>{roleNames[user.role]}</small>
+          {accountOpen&&<div className="profile-popover" data-closing={accountClosing||undefined} inert={accountClosing}><strong>{user.name}</strong><small>{roleNames[user.role]}</small>
             <SoundToggle/>
             <button onClick={onLogout}><LogOut size={16}/> Sign out</button></div>}</div>
       </div></div></header>
@@ -223,8 +246,8 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
             <dl className="metrics custody-metrics" aria-busy={totals.loading}>
               {balanceAccounts.map(account=><div className="metric" key={account}>
                 <dt><MaterialSymbol account={account}/>{balanceLabels[account]}</dt>
-                <dd>{totals.loading&&!totals.data.length?<span className="loading-value">Loading…</span>:
-                  totals.issue&&!totals.data.length?<span className="loading-value">Unavailable</span>:<><span className="weight-number">{displayKg(quantity(account))}</span> <small>kg</small></>}</dd>
+                <dd>{totals.loading&&!totals.data.length?<span className="weight-wait"><span className="sr-only">Loading</span></span>:
+                  totals.issue&&!totals.data.length?<span className="loading-value">Unavailable</span>:<><span className="weight-number" data-zero={quantity(account)===0||undefined}>{displayKg(quantity(account))}</span> <small>kg</small></>}</dd>
               </div>)}
             </dl>
           </section>
@@ -232,7 +255,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
             <section className="queue-panel" aria-labelledby="queue-title">
               <div className="panel-heading"><div><h2 id="queue-title">Work queues</h2></div></div>
               <div className="queue-list" aria-busy={queues.loading}>
-                {visibleWork().map(([op,spec])=>{const Icon=workIcons[op];return <button type="button" className="queue-row" key={op}
+                {visibleWork().map(([op,spec])=>{const Icon=workIcons[op];return <button type="button" className="queue-row" data-waiting={queues.data[op]?.length?true:undefined} key={op}
                   onClick={()=>{if(op==='finalize')viewPendingTare();else setForm({operation:op});}}>
                   <Icon className="queue-symbol" size={17} aria-hidden="true"/>
                   <span>{spec.label}</span>
@@ -260,21 +283,21 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
           {page!=='slips'&&<Tabs items={kinds[page].map(kind=>[kind,registerNames[kind]])} value={category} onChange={value=>change('kind',value)}/>}
           {page==='slips'&&<Tabs items={[[ '', 'All slips' ],['pre_tare','Awaiting tare']]}
             value={filters.status==='pre_tare'?'pre_tare':''} onChange={value=>change('status',value)}/>}
-          <section className="panel"><div className="panel-heading"><div><h2>{page==='slips'?'Unloading register':'Document register'}</h2><p>Open a document to inspect source records and handoffs.</p></div></div>
-            <div className="filter-bar"><label className="search-box"><Search size={17} aria-hidden="true"/><input aria-label="Document number" placeholder="Find number" value={search} onChange={e=>setSearch(e.target.value)}/></label>
-              <details className="filter-drawer">
-                <summary><Settings2 size={17} aria-hidden="true"/> Filters {filterCount>0&&<span className="filter-count">{filterCount}</span>}<ChevronDown size={15} aria-hidden="true"/></summary>
-                <div className="filters">
+          <section className="panel register-panel"><div className="panel-heading"><div><h2>{page==='slips'?'Unloading register':'Document register'}</h2><p>Open a document to inspect source records and handoffs.</p></div>
+            <div className="filter-bar">
+              {(filterCount>0||search)&&<button className="text-button clear-filters" type="button" onClick={clearFilters}><X size={15} aria-hidden="true"/> Clear filters</button>}
+              <label className="search-box"><Search size={17} aria-hidden="true"/><input aria-label="Document number" placeholder="Find number" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+              <button type="button" className="button secondary filter-toggle" aria-expanded={filtersOpen} aria-controls="register-filters" onClick={()=>setFiltersOpen(!filtersOpen)}>
+                <Settings2 size={17} aria-hidden="true"/> Filters {filterCount>0&&<span className="filter-count">{filterCount}</span>}<ChevronDown size={15} aria-hidden="true"/></button>
+            </div></div>
+            <div className="filter-fold" id="register-filters" data-open={filtersOpen||undefined} inert={!filtersOpen}><div className="filters">
               {select('Physical status','status',Object.entries(statusNames).filter(([id])=>page!=='slips'||['pre_tare','final','melting','melted'].includes(id)).map(([id,name])=>({id,name})))}
               {!!master.data.suppliers.length&&select('Supplier','supplier',master.data.suppliers)}
               {!!master.data.scrap_types.length&&select('Scrap type','type',master.data.scrap_types)}
               {!!master.data.mills.length&&select('Mill','mill',master.data.mills)}
               <label className="filter"><span>From date</span><input type="date" value={filters.from} onChange={e=>change('from',e.target.value)}/></label>
               <label className="filter"><span>Through date</span><input type="date" value={filters.until} onChange={e=>change('until',e.target.value)}/></label>
-                </div>
-              </details>
-              {(filterCount>0||search)&&<button className="text-button clear-filters" type="button" onClick={clearFilters}><X size={15} aria-hidden="true"/> Clear filters</button>}
-            </div>
+            </div></div>
             <Records rows={docs.data} loading={docs.loading} onOpen={controls.open}/><Pagination count={docs.data.length} offset={offset} setOffset={setOffset}/>
           </section>
         </>}
@@ -285,11 +308,12 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
       </main>
     </div>
     {compactRail&&railHint&&<div className="rail-hint" aria-hidden="true" style={{top:railHint.top,left:railHint.left}}>{railHint.label}</div>}
-    {toast&&<div className="toast" role="status"><span>{toast}</span><button aria-label="Dismiss message" onClick={()=>setToast('')}><X size={16}/></button></div>}
-    {detail&&!form&&<DocumentDetail key={detail.id} api={api} doc={detail} scan={scan?.id===detail.id?scan:undefined} onClose={closeDetail}
-      onOpen={controls.open} onAction={operation=>setForm({operation,source:detail})}/>}
-    {form&&<OperationForm key={form.operation+String(form.source?.id)} api={api} user={user} spec={form} queues={queues.data} data={master.data}
-      onClose={()=>setForm(undefined)} onSaved={reply=>saved(reply,form.operation)}/>}
+    {notice&&<div className="toast" role="status" data-closing={noticeClosing||undefined}><span>{notice}</span><button aria-label="Dismiss message" onClick={()=>setToast('')}><X size={16}/></button></div>}
+    <div className="dim sheet-dim" data-open={Boolean(form||detail)||undefined} aria-hidden="true"/>
+    {sheet&&'detail' in sheet&&sheet.detail&&<DocumentDetail key={sheet.detail.id} api={api} doc={sheet.detail} {...sheetMotion} scan={scan?.id===sheet.detail.id?scan:undefined} onClose={closeDetail}
+      onOpen={controls.open} onAction={operation=>setForm({operation,source:sheet.detail})}/>}
+    {sheet&&'form' in sheet&&sheet.form&&<OperationForm key={sheetKey} api={api} user={user} spec={sheet.form} queues={queues.data} data={master.data} {...sheetMotion}
+      onClose={()=>setForm(undefined)} onSaved={reply=>saved(reply,sheet.form.operation)}/>}
   </div>;
 }
 

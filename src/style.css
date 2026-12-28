@@ -12,36 +12,40 @@
   --well:inset 2px 2px 4px #00000021,inset -2px -2px 4px #fffe;
   --dark:inset 1px 1px 1px #ffffff38,inset -1px -2px 3px #0006,4px 5px 9px #0003,-4px -4px 9px #fff;
   --ease-out:cubic-bezier(.23,1,.32,1);
-  --corner:24px;--pad:22px;--gutter:clamp(22px,3vw,48px);
+  /* Type: one family, six steps. Letters open up as they get smaller. */
+  --t-title:2.25rem;--t-head:1.17rem;--t-body:.938rem;--t-control:.89rem;--t-row:.86rem;--t-small:.8rem;
+  --corner:24px;--pad:24px;--gutter:44px;
   background:var(--surface);color:var(--ink);
   font-family:"Manrope Variable","Segoe UI",sans-serif;font-synthesis:none;
-  font-size:16px;font-weight:550;line-height:1.48;
+  font-size:16px;font-weight:500;line-height:1.5;-webkit-font-smoothing:antialiased;
 }
 *{box-sizing:border-box}
-body{margin:0;min-width:320px;font-size:.9rem}
+/* The scrollbar keeps its place, so short and long pages line up. */
+html{overflow-y:scroll}
+body{margin:0;min-width:320px;font-size:var(--t-body)}
 button,input,select,textarea{font:inherit;color:inherit}
 button,summary,a,select,.button{touch-action:manipulation;cursor:pointer}
 button:disabled,fieldset:disabled .button{cursor:default;opacity:.52}
 :focus-visible,.photo-actions label:focus-within,.search-box:focus-within{outline:2px solid #222;outline-offset:3px}
 ::selection{background:var(--ink);color:white}
 h1,h2,h3,p{margin:0}
-h1,h2,h3,strong{font-weight:800}
-h1{font-size:clamp(1.8rem,2.65vw,2.35rem);letter-spacing:-.055em;line-height:1.16;text-wrap:balance}
-h2{font-size:1.12rem;line-height:1.28;letter-spacing:-.035em}
-h3{font-size:1rem;letter-spacing:-.025em}
+h1,h2,h3,strong{font-weight:750}
+h1{font-size:var(--t-title);letter-spacing:-.032em;line-height:1.15;text-wrap:balance}
+h2{font-size:var(--t-head);line-height:1.3;letter-spacing:-.018em}
+h3{font-size:1.02rem;line-height:1.35;letter-spacing:-.012em}
 .skip-link{position:fixed;z-index:71;top:10px;left:12px;transform:translateY(-170%);padding:10px;background:var(--surface);border-radius:10px}
 .skip-link:focus{transform:none}
-.button,.icon-button,.profile-control,.demo-selector button,.filter-drawer summary,.profile-popover button{
+.button,.icon-button,.profile-control,.demo-selector button,.profile-popover button{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
-  font-size:.855rem;font-weight:760;letter-spacing:-.015em;padding:9px 16px;
+  font-size:var(--t-control);font-weight:690;letter-spacing:-.006em;padding:9px 17px;white-space:nowrap;
   border-radius:14px;background:var(--surface);box-shadow:var(--control);border:1px solid transparent;
 }
-.button svg,.icon-button svg,.demo-selector svg,.filter-drawer summary svg{flex:none}
+.button svg,.icon-button svg,.demo-selector svg{flex:none}
 .icon-button{padding:0;width:40px;height:40px;min-height:40px;flex:none;border-radius:50%}
 .primary,.brand-icon{background:var(--ink);color:white;box-shadow:var(--dark)}
 .text-button,.link-button,.records summary{
   display:inline-flex;align-items:center;gap:5px;min-height:32px;
-  color:var(--ink);font-weight:780;font-size:.815rem;letter-spacing:-.01em;
+  color:var(--ink);font-weight:700;font-size:var(--t-row);letter-spacing:0;
   text-decoration:underline;text-decoration-color:#aaa;text-underline-offset:4px
 }
 .records summary{display:list-item}
@@ -49,47 +53,55 @@ h3{font-size:1rem;letter-spacing:-.025em}
 .panel,.queue-panel,.recent-panel,.signin{
   min-width:0;border-radius:var(--corner);background:var(--surface);box-shadow:var(--raised)
 }
-.panel-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:19px var(--pad);min-height:66px}
-.panel-heading p,.detail-kind,.signin>p,.page-heading p{color:var(--muted);font-size:.84rem;margin-top:5px}
-.panel-heading p{font-size:.8rem;max-width:74ch}
-.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 22px;max-width:100%;width:fit-content}
+.panel-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px var(--pad) 18px;min-height:68px}
+.panel-heading p,.detail-kind,.signin>p,.page-heading p{color:var(--muted);font-size:var(--t-body);margin-top:6px}
+.panel-heading p{font-size:var(--t-row);margin-top:3px;max-width:68ch;text-wrap:pretty}
+.tabs{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin:0 0 22px;max-width:100%;width:fit-content}
 .tabs button{
-  background:var(--surface);min-height:40px;padding:8px 14px;border-radius:13px;font-size:.84rem;
-  font-weight:730;color:var(--muted);position:relative
+  display:inline-grid;place-items:center;min-height:42px;padding:8px 16px;border-radius:13px;font-size:var(--t-control);
+  font-weight:620;color:var(--muted);position:relative
 }
-.tabs button.selected,.sidebar nav button.active,.profile-control[aria-expanded=true],.filter-drawer[open] summary{
-  background:var(--surface);color:var(--ink);box-shadow:var(--inset);font-weight:800
-}
-.tabs button.selected:before,.sidebar nav button.active:after{
+/* Reserve the bold width so neighbouring tabs hold still when one is selected. */
+.tabs button:after{content:attr(data-label);height:0;overflow:hidden;visibility:hidden;font-weight:750}
+/* One pressed well travels to the selected item. */
+.well{position:absolute;left:0;top:0;pointer-events:none;opacity:0;border-radius:14px;box-shadow:var(--inset);contain:strict}
+.tabs button.selected,.sidebar nav button.active{color:var(--ink);font-weight:750}
+.profile-control[aria-expanded=true],.filter-toggle[aria-expanded=true]{box-shadow:var(--inset)}
+.sidebar nav button.active:after{
   content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ink)
 }
-.tabs button.selected:before{position:absolute;left:6px;top:calc(50% - 2px);width:4px;height:4px}
 .notice,.sync-notice,.form-hint,.reconcile-result{
   display:flex;align-items:center;gap:10px;box-shadow:var(--well);padding:13px 16px;
-  border-radius:14px;font-size:.845rem;overflow-wrap:anywhere
+  border-radius:14px;font-size:var(--t-row);overflow-wrap:anywhere
 }
 .notice[role=alert],.sync-notice,.mismatch{border-left:4px solid var(--ink)}
 .sync-notice,.page-view>.notice{margin-bottom:20px}
 .sync-notice button{margin-left:auto}
-.toast{position:fixed;right:18px;bottom:18px;z-index:50;display:flex;gap:12px;align-items:center;
+.toast{position:fixed;left:calc(var(--toast-rail,264px) + 24px);bottom:22px;z-index:50;display:flex;gap:12px;align-items:center;
   background:var(--ink);color:#fff;border-radius:16px;padding:10px 12px 10px 18px;
-  max-width:calc(100vw - 36px);font-size:.88rem;box-shadow:0 10px 28px #0003}
+  max-width:min(440px,calc(100vw - 32px));font-size:var(--t-row);font-weight:600;box-shadow:0 10px 28px #0003}
 .toast button{display:grid;place-items:center;width:30px;height:30px;flex:none}
+/* Fixed steps, since vw units change slightly whenever the page scrollbar is hidden. */
+@media(max-width:1400px){:root{--gutter:36px;--t-title:2.1rem}}
+@media(max-width:1100px){:root{--gutter:28px;--t-title:1.95rem}}
 @media(max-width:860px){
   :root{--gutter:20px;--pad:18px;--corner:21px}
-  .icon-button{width:42px;height:42px;min-height:42px}
+  .icon-button{width:44px;height:44px;min-height:44px}
+  .toast{left:50%;translate:-50% 0;width:max-content;bottom:max(18px,env(safe-area-inset-bottom))}
+  body:has(.overlay:not([data-closing])) .toast{bottom:104px}
 }
 @media(max-width:600px){
   :root{--gutter:16px;--pad:15px;--corner:19px;--raised:-5px -5px 12px #fffe,6px 7px 13px #00000020,inset 1px 1px 1px #fff9}
-  .button,.demo-selector button,.filter-drawer summary{font-size:.81rem;padding:9px 13px;gap:6px}
+  .button,.demo-selector button{font-size:.86rem;padding:9px 14px;gap:7px}
   .panel-heading{min-height:56px;padding-block:15px;flex-wrap:wrap;gap:9px}
-  .panel-heading h2{font-size:1.035rem}
-  .tabs{gap:4px;margin-bottom:17px}
-  .tabs button{min-height:42px;padding:8px 12px;font-size:.805rem}
-  .tabs button.selected:before{left:5px}
+  .panel-heading h2{font-size:1.09rem}
+  /* A single swipeable row; it bleeds to the screen edge so more tabs are evident. */
+  .tabs{flex-wrap:nowrap;gap:4px;width:auto;max-width:none;margin:-4px calc(var(--gutter)*-1) 14px;padding:4px var(--gutter);overflow-x:auto;
+    overscroll-behavior-x:contain;scrollbar-width:none}
+  .tabs button{flex:none;min-height:44px;padding:8px 14px;font-size:.86rem;white-space:nowrap}
   .text-button,.link-button{min-height:38px}
 }
 @media(forced-colors:active){
-  button,.button,.panel,.icon-button,.filter-drawer summary,.signin{border:1px solid ButtonText}
+  button,.button,.panel,.icon-button,.signin{border:1px solid ButtonText}
   [aria-current=page],[aria-pressed=true]{outline:2px solid Highlight}
 }

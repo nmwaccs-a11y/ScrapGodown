@@ -125,6 +125,6 @@ function LedgerReports({api,data,revision,open,group}:Props & {group:Group}) {
       </tbody></table>{!table.rows.length&&<div className="empty"><FileText size={23}/>No activity in this date range.</div>}</div>
       {table.rows.length>50&&<Pagination offset={page} count={Math.min(50,table.rows.length-page)}
         hasNext={page+50<table.rows.length} setOffset={setOffset}/>}
-    </div>:!issue&&<div className="empty">{feed.loading?'Loading report…':'Select an available account to see its ledger.'}</div>}
+    </div>:!issue&&<div className="empty report-waiting">{feed.loading?'Loading report…':'Select an available account to see its ledger.'}</div>}
   </section>;
 }

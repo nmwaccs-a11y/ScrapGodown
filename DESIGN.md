@@ -6,15 +6,17 @@ The workspace takes its visual cues from a bench scale. A single molded face car
 Desktop                         Phone
 rail | title          actions   menu   page    user
      | balances in six columns  title and actions
-     | queues | register        balances in two rows
+     | queues | register        balances in pairs
      |        |                 queues then register
 ```
 
-Use Manrope Variable throughout, with tabular weights aligned right in tables. Use sentence case and keep units beside values. Titles and field labels align left. The chamber below a title contains the register, summary or form that belongs to that task.
+Use Manrope Variable throughout, on the six sizes set in `src/style.css`, with tabular weights aligned right in tables. Headings tighten a little and small text keeps its natural spacing. Bold marks what is current, waiting or in stock. A zero balance steps back to a lighter weight. Use sentence case and keep units beside values. Titles and field labels align left. The chamber below a title contains the register, summary or form that belongs to that task.
 
-The molded surface is #e9e9e9, light comes from #ffffff above left, shade is #c6c6c6 below right. Use #222222 for ink and primary controls and #565656 for secondary text. Raise panels and buttons. Recess fields and selected items. Pair depth with text, focus outlines and distinct state symbols. Keep print, PDF and QR output high contrast on white.
+The molded surface is #e9e9e9, light comes from #ffffff above left, shade is #c6c6c6 below right. Use #222222 for ink and primary controls and #565656 for secondary text. Raise panels, buttons and work that is waiting. Recess fields and selected items. One recessed well slides between menu items and between tabs. Pair depth with text, focus outlines and distinct state symbols. Keep print, PDF and QR output high contrast on white.
 
-Keep weights still. Use brief press feedback and a directional sheet entrance, with reduced motion support. Preserve keyboard access, the remembered desktop rail and the separate mobile drawer.
+Keep weights still. Every motion answers an action: buttons press, the well moves to the chosen item, sheets slide in from the right and leave the same way, one sheet replacing another changes in place. Interface transitions stay under 300ms, except the 320ms sheet and the refresh turn. A short entrance plays once, on sign-in. Hover states appear only for a mouse, and reduced motion keeps the fades and drops the movement. The timings live in `src/ui-motion.css`.
+
+A table row opens its document from anywhere in the row. Messages appear at the lower left, clear of a sheet's buttons. Preserve keyboard access, the remembered desktop rail and the separate mobile drawer.
 
 ## Design references
 

@@ -46,10 +46,10 @@ const slipUrl = (version: Version) => {
   return url.toString();
 };
 
-export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan }:
-  { api: Backend; doc: Doc; onClose: () => void; onOpen: (id: string) => void;
+export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, closing=false, swapped=false }:
+  { api: Backend; doc: Doc; closing?: boolean; swapped?: boolean; onClose: () => void; onOpen: (id: string) => void;
     onAction: (operation:string) => void; scan?: SlipScan }) {
-  const dialogFocus=useFocusSurface<HTMLElement>(true,onClose);
+  const dialogFocus=useFocusSurface<HTMLElement>(!closing,onClose);
   const [versions,setVersions] = useState<Version[]>([]);
   const [selection,setSelection] = useState(scan?.version);
   const [sources,setSources] = useState<Doc[]>([]);
@@ -166,7 +166,7 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan }:
     doc.kind==='sarya'&&doc.status==='returned'&&Number(doc.data.net)>0?'draw':null;
   const actionName:Record<string,string>={finalize:'Finalize tare',weigh:'Weigh Danda',issue:'Dispatch Danda',
     return_sarya:'Record Sarya return',draw:'Draw Wire No. 8'};
-  return <div className="overlay" onClick={onClose}><section ref={dialogFocus} role="dialog" aria-modal="true" aria-labelledby="detail-title" tabIndex={-1}
+  return <div className="overlay" data-closing={closing||undefined} data-swap={swapped||undefined} inert={closing} onClick={onClose}><section ref={dialogFocus} role="dialog" aria-modal="true" aria-labelledby="detail-title" tabIndex={-1}
     className="dialog detail-dialog" onClick={e=>e.stopPropagation()}>
     <header className="dialog-head"><div><h2 id="detail-title">{doc.number}</h2><p className="detail-kind">{kindNames[doc.kind]}</p></div>
       <button className="icon-button" type="button" onClick={onClose} aria-label="Close detail" data-initial-focus><X size={20}/></button></header>
@@ -196,7 +196,7 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan }:
           <button className="button secondary" onClick={()=>void share()} disabled={!qr}><Share2 size={16}/> WhatsApp</button>
         </div>
         {image && <p className="notice">{image}</p>}
-      </> : doc.kind !== 'slip' && <dl className="document-fields">{Object.entries(doc.data).filter(([key,value])=>key!=='items'&&key!=='photos'&&value!=null&&value!=='').map(([key,value])=>
+      </> : doc.kind === 'slip' ? !error && <div className="slip-waiting" role="status"><span className="sr-only">Loading slip…</span></div> : <dl className="document-fields">{Object.entries(doc.data).filter(([key,value])=>key!=='items'&&key!=='photos'&&value!=null&&value!=='').map(([key,value])=>
         <div key={key}><dt>{labels[key]??key.replaceAll('_',' ')}</dt><dd>{weightFields.includes(key)?displayKg(value)+' kg':key==='rolling_wastage_pct'?displayKg(value)+'%':String(value)}</dd></div>)}</dl>}
       {Array.isArray(doc.data.items) && <div className="trace"><h3>Charged slips and loss snapshots</h3>{doc.data.items.map(item=>
         <button key={item.id} onClick={()=>onOpen(item.id)}><b>{item.number}</b><span>{displayKg(item.kg)} kg · {displayKg(item.loss_pct)}%</span><ExternalLink size={15}/></button>)}</div>}

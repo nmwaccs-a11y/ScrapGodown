@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, ClipboardList, FileText, Flame, Truck, Facto
 import { Status, primaryKg } from './detail';
 import { displayKg, kindNames, pkStamp, pkTime } from './model';
 import type { Doc } from './model';
+import { useWell } from './ui-presence';
 
 const icons = { slip:FileText, batch:Flame, weigh:Gauge, issue:Truck, sarya:Boxes, draw:Factory };
 
@@ -12,7 +13,7 @@ export function Records({rows,loading,onOpen,compact=false}: {
     <th scope="col">Physical status</th><th scope="col">Recorded</th></tr></thead>
     <tbody>{rows.map(doc=>{
       const Icon=icons[doc.kind];
-      return <tr key={doc.id}><td><button className="doc-button" aria-label={'Open '+doc.number} onClick={()=>onOpen(doc.id)}><span className={'doc-icon kind-'+doc.kind}><Icon size={16} aria-hidden="true"/></span>
+      return <tr key={doc.id} className="record-row"><td><button className="doc-button" aria-label={'Open '+doc.number} onClick={()=>onOpen(doc.id)}><span className={'doc-icon kind-'+doc.kind}><Icon size={16} aria-hidden="true"/></span>
         <span><strong>{doc.number}</strong>{!compact&&<small>{doc.actor_name}</small>}</span><ChevronRight className="doc-open-chevron" size={14} aria-hidden="true"/></button></td>
         <td data-label="Stage">{kindNames[doc.kind]}{!compact&&(doc.data.supplier||doc.data.source_number)?<small>{String(doc.data.supplier??doc.data.source_number)}</small>:null}</td>
         <td data-label="Weight (kg)" className="number numeric-cell">{displayKg(primaryKg(doc))}</td><td data-label="Physical status"><Status status={doc.status}/></td>
@@ -27,6 +28,8 @@ export function Pagination({offset,count,setOffset,hasNext=count===50}:{offset:n
     <button className="icon-button" aria-label="Next page" disabled={!hasNext} onClick={()=>setOffset(offset+50)}><ChevronRight size={18}/></button></div>;
 }
 export function Tabs({items,value,onChange}:{items:[string,string][];value:string;onChange:(v:string)=>void}) {
-  return <div className="tabs" role="group" aria-label="Choose a view">{items.map(([key,name])=><button type="button" key={key} className={key===value?'selected':''} aria-pressed={key===value} onClick={()=>onChange(key)}>{name}</button>)}</div>;
+  const {track,well}=useWell<HTMLDivElement>(value);
+  return <div className="tabs" role="group" aria-label="Choose a view" ref={track}><span className="well" ref={well} aria-hidden="true"/>
+    {items.map(([key,name])=><button type="button" key={key} data-well={key} data-label={name} className={key===value?'selected':''} aria-pressed={key===value} onClick={()=>onChange(key)}>{name}</button>)}</div>;
 }
 
