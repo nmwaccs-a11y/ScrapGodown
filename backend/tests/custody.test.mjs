@@ -286,3 +286,94 @@ test('mixed batches match one source for combined filters and keep shared output
   assert.equal(report.rows.at(-1).loss,1);
   assert.equal(report.rows.at(-1).kg,47);
 });
+
+test('one dispatch carries several batches, and each keeps its own balance and returns',async()=>{
+  const day='2023-06-01',at=h=>day+'T'+h+':00:00Z';
+  const otherSupplier='10000000-0000-4000-8000-000000000002',otherMill='30000000-0000-4000-8000-000000000002';
+  const make=async(gross,danda,supplier_id)=>{
+    const slip=await unload({occurred_at:at('01'),gross,supplier_id});
+    const batch=await operate('unloader','charge',{occurred_at:at('02'),slip_ids:[slip.id]});
+    await operate('unloader','weigh',{occurred_at:at('03'),source_id:batch.id,actual_danda:danda});
+    return batch;
+  };
+  const a=await make('100','90',supplier),b=await make('60','50',otherSupplier),c=await make('40','30',supplier);
+  const issue=(source_ids,extra={})=>operate('unloader','issue',{occurred_at:at('04'),source_ids,mill_id:mill,reference:'TRK-M',...extra});
+  await assert.rejects(issue([]),/1 to 100 distinct/);
+  await assert.rejects(issue([a.id,a.id]),/1 to 100 distinct/);
+  await assert.rejects(issue([a.id],{source_id:b.id}),/Choose the Danda-ready/);
+  await assert.rejects(issue([a.id,b.id],{occurred_at:at('02')}),/cannot be before/);
+  await issue([c.id],{mill_id:otherMill});
+  // One unavailable batch stops the whole dispatch.
+  await assert.rejects(issue([a.id,c.id]),/Danda-ready batch can be dispatched/);
+  assert.equal(await weight('godown_danda',a.id),90);
+  const key=crypto.randomUUID();
+  const sent=await command(db,'unloader','issue',{occurred_at:at('04'),source_ids:[a.id,b.id],mill_id:mill,reference:'TRK-M'},key);
+  assert.deepEqual(await command(db,'unloader','issue',{occurred_at:at('04'),source_ids:[a.id,b.id],mill_id:mill,reference:'TRK-M'},key),sent);
+  const doc=await load(sent.id);
+  assert.equal(Number(doc.data.kg),140);
+  assert.equal(doc.data.source_number,a.number+' + 1 more');
+  assert.deepEqual(doc.data.items.map(i=>[i.number,Number(i.kg)]),[[a.number,90],[b.number,50]]);
+  assert.equal(doc.data.items.reduce((sum,i)=>sum+Number(i.expected_rolling_loss),0),Number(doc.data.expected_rolling_loss));
+  assert.deepEqual([await weight('mill_danda',a.id),await weight('mill_danda',b.id)],[90,50]);
+
+  const ret=(source_id,gross,rolling_loss)=>operate('unloader','return_sarya',{occurred_at:at('05'),source_id,gross,tare:'0',rolling_loss,reference:'R'});
+  await assert.rejects(ret(b.id,'51','0'),/exceed outstanding/);
+  const sa=await ret(a.id,'88','2'),sb=await ret(b.id,'49','1'),sc=await ret(c.id,'30','0');
+  const report=async(kind,id)=>(await readAs('unloader','select public.ledger_report($1,$2,$3,$3) report',[kind,id,day]))[0].report;
+  const ledger=await report('mill',mill);
+  assert.deepEqual(ledger.summary,{opening:0,danda:140,sarya:137,wastage:3,closing:0});
+  assert.deepEqual(ledger.rows.map(r=>[r.batch,r.danda,r.balance,r.mill_balance]),
+    [[a.number,90,90,90],[b.number,50,50,140],[a.number,0,0,50],[b.number,0,0,0]]);
+  assert.deepEqual((await operationReport('movements',day,day,null,mill)).summary,ledger.summary);
+
+  // The dispatch must not make batch A a source of batch B's Sarya.
+  const found=async args=>(await readAs('unloader','select id from public.search_documents('+args+')')).map(r=>r.id);
+  const bySupplier=await found(`p_kind=>'sarya',p_supplier=>'${otherSupplier}',p_from=>'${at('00')}',p_until=>'${at('23')}'`);
+  assert.deepEqual(bySupplier,[sb.id]);
+  chain.many={day,at,a,b,c,sa,sb,sc,report,found,otherSupplier,otherMill};
+});
+
+test('one drawing uses several Sarya lots, in full or in part, and is counted once',async()=>{
+  const {day,at,a,b,c,sa,sb,sc,report,found,otherSupplier,otherMill}=chain.many;
+  const draw=(lots,net,extra={})=>operate('unloader','draw',{occurred_at:at('06'),lots,net,...extra});
+  const lot=(s,kg)=>({id:s.id,kg});
+  await assert.rejects(draw([],'1'),/1 to 100 distinct/);
+  await assert.rejects(draw([lot(sa,'1'),lot(sa,'1')],'1'),/1 to 100 distinct/);
+  await assert.rejects(draw([lot(sa,'1')],'1',{source_id:sb.id,input_kg:'1'}),/Choose the Sarya lots/);
+  await assert.rejects(draw([{...lot(sa,'1'),number:'x'}],'1'),/invalid value/);
+  await assert.rejects(draw([{id:sa.id,kg:{a:1}}],'1'),/invalid value/);
+  await assert.rejects(draw('x','1'),/invalid value/);
+  await assert.rejects(draw([sa.id],'1'),/invalid value/);
+  await assert.rejects(draw([lot(sa,'0')],'1'),/greater than zero/);
+  await assert.rejects(draw([lot(sa,'88'),lot(sb,'50')],'100'),/Insufficient returned Sarya stock in SRY/);
+  await assert.rejects(draw([lot(sa,'10'),lot(sb,'10')],'20.001'),/cannot exceed/);
+  assert.equal(await weight('godown_sarya',sa.id),88);
+  const drawn=await draw([lot(sa,'88'),lot(sb,'40'),lot(sc,'30')],'150');
+  const doc=await load(drawn.id);
+  assert.deepEqual([doc.data.input_kg,doc.data.net,doc.data.drawing_loss].map(Number),[158,150,8]);
+  assert.equal(doc.mill_id,null);
+  assert.equal(doc.data.mill_name.split(', ').length,2);
+  assert.deepEqual([(await load(sa.id)).status,(await load(sb.id)).status,(await load(sc.id)).status],['used','returned','used']);
+  assert.equal(await weight('godown_sarya',sb.id),9);
+  const single=await draw([lot(sb,'9')],'9');
+  assert.equal((await load(single.id)).mill_id,mill);
+  assert.equal((await load(single.id)).data.mill_name,undefined);
+
+  const production=await operationReport('production',day,day);
+  assert.equal(production.summary.drawn,159);
+  assert.equal(production.summary.dispatched,170);
+  const {summary}=await operationReport('reconcile',day,day);
+  assert.equal(summary.difference,0);
+  assert.equal(summary.drawing,8);
+  // Supplier one owns batches A and C. Both reach the same drawing, which appears once.
+  const rows=(await report('supplier',supplier)).rows;
+  const wires=rows.filter(r=>r.kind==='draw');
+  assert.deepEqual(wires.map(r=>[r.id,r.kg]),[[drawn.id,150]]);
+  assert.equal(wires[0].batch,[a.number,c.number].sort().join(', '));
+  assert.deepEqual(rows.filter(r=>r.kind==='issue').map(r=>r.kg).sort(),[30,90]);
+  assert.deepEqual((await report('supplier',otherSupplier)).rows.filter(r=>r.kind==='issue').map(r=>[r.batch,r.kg]),[[b.number,50]]);
+  for(const id of [mill,otherMill]){
+    assert.ok((await found(`p_kind=>'draw',p_mill=>'${id}'`)).includes(drawn.id));
+  }
+  assert.ok(!(await found(`p_kind=>'draw',p_mill=>'${otherMill}'`)).includes(single.id));
+});

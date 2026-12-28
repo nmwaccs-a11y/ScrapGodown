@@ -18,7 +18,7 @@ export type LedgerReport = BaseReport & (
 export const reportTitles:Record<ReportKind,string> = { mill:'Mill ledger',supplier:'Supplier ledger',party:'Party ledger' };
 export const reportNote = (report:LedgerReport) => report.kind==='mill'?
   'Outstanding Danda equals dispatches less net Sarya and actual rolling wastage. Current expected wastage is '+displayKg(report.rolling_wastage_pct)+'%. Dispatch rows show the rate in effect when sent.':
-  'Unloading totals use the slip date and latest measured weight. Downstream weights are for the whole linked batch or return, which can contain scrap from other parties.';
+  'Unloading totals use the slip date and latest measured weight. Downstream weights are for the whole linked batch, return or drawing, which can contain scrap from other parties.';
 
 export function reportTotals(report:LedgerReport): { label:string; kg:number; tone?:Tone }[] {
   const pairs:[string,number,Tone?][] = report.kind==='mill' ? [

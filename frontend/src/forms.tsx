@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { SaveError } from './backend';
 import { useFocusSurface } from './ui-focus';
 import { kgTone } from './tone';
-import { accountNames, displayKg, errorMessage, pkInput, pkUtc, roleNames, weight } from './model';
+import { accountNames, displayKg, errorMessage, pkInput, pkStamp, pkUtc, roleNames, weight } from './model';
 import type { Backend, Doc, Lot, Master, Profile, Result } from './model';
 
 export const operationLabels: Record<string,string> = {
@@ -31,8 +31,14 @@ export async function submitCommand(api:Backend,id:string,command:Command) {
   }
 }
 
-const sourceLabels:Record<string,string>={finalize:'Pre-tare slip',weigh:'Charged furnace batch',issue:'Danda-ready batch',
-  return_sarya:'Dispatched mill batch',draw:'Returned Sarya lot'};
+const sourceLabels:Record<string,string>={finalize:'Pre-tare slip',weigh:'Charged furnace batch',return_sarya:'Dispatched mill batch'};
+// These records take any number of sources, chosen from a list.
+const pickers:Record<string,{legend:string;empty:string;total:string}>={
+  charge:{legend:'Finalized slips in the Godown',empty:'No finalized slips are available.',total:'Total net scrap'},
+  issue:{legend:'Danda-ready batches',empty:'No weighed Danda is ready to dispatch.',total:'Total Danda'},
+  draw:{legend:'Returned Sarya lots',empty:'No returned Sarya is available.',total:'Total Sarya used'},
+};
+const pickLimit=100;
 const scope=z.string().uuid('Choose an available record');
 const reason=z.string().trim().min(5,'Enter a reason of at least five characters').max(1000);
 const required=(label:string)=>z.string().trim().min(1,'Enter '+label);
@@ -43,12 +49,12 @@ const schemas:Record<string,z.ZodType>={
   unload:z.object({...slip,tare:optionalKg,confirm_pre_tare:z.boolean()}),
   finalize:z.object({source_id:scope,tare:weight(true)}),
   correct_slip:z.object({...slip,source_id:scope,reason,tare:weight(true)}),
-  charge:z.object({...common,slip_ids:z.array(scope).min(1,'Select at least one finalized slip').max(100)}),
+  charge:z.object({...common,slip_ids:z.array(scope).min(1,'Select at least one finalized slip').max(pickLimit)}),
   weigh:z.object({...common,source_id:scope,actual_danda:weight(true)}),
-  issue:z.object({...common,source_id:scope,mill_id:scope,reference:required('a vehicle number').max(120)}),
+  issue:z.object({...common,source_ids:z.array(scope).min(1,'Select at least one Danda-ready batch').max(pickLimit),mill_id:scope,reference:required('a vehicle number').max(120)}),
   return_sarya:z.object({...common,source_id:scope,gross:weight(true),tare:weight(true),
     rolling_loss:optionalKg,reference:required('a vehicle number').max(120)}),
-  draw:z.object({...common,source_id:scope,input_kg:weight(),net:weight()}),
+  draw:z.object({...common,lots:z.array(z.object({id:scope,kg:weight()})).min(1,'Select at least one Sarya lot').max(pickLimit),net:weight()}),
   master:z.object({source_id:scope.optional(),table:z.enum(['staff','suppliers','parties','mills','scrap_types']),
     name:required('a name').max(120),active:z.boolean(),loss_pct:optionalKg,rolling_wastage_pct:optionalKg,role:z.enum(['admin','unloader']).optional(),description:z.string().max(1000)}),
 };
@@ -74,7 +80,9 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
     name:master?.entry?.name??'',loss_pct:master?.entry?.loss_pct?.toString()??'',description:master?.entry?.description??'',rolling_wastage_pct:user.role==='admin'?String(master?.entry?.rolling_wastage_pct??'0'):'',role:master?.entry?.role??'unloader',
   });
   const [active,setActive]=useState(master?.entry?.active??true);
-  const [selected,setSelected]=useState<string[]>([]);
+  const picker=pickers[op];
+  const [selected,setSelected]=useState<string[]>(picker&&source?[source.id]:[]);
+  const [drawn,setDrawn]=useState<Record<string,string>>({});
   const [photos,setPhotos]=useState<File[]>([]);
   const [key,setKey]=useState(()=>crypto.randomUUID());
   const [choosingSlip,setChoosingSlip]=useState(false);
@@ -84,9 +92,14 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const [retry,setRetry]=useState<Command|null>(null);
   const [inviting,setInviting]=useState(false);
   const current=queues[op]?.find(item=>item.doc.id===form.source_id);
-  const selectedSlips=(queues.charge??[]).filter(item=>selected.includes(item.doc.id));
-  const input=selectedSlips.reduce((total,item)=>total+Number(item.doc.data.net),0);
-  const loss=selectedSlips.reduce((total,item)=>total+Number(item.doc.data.net)*
+  const choices=picker?queues[op]??[]:[];
+  const picked=choices.filter(item=>selected.includes(item.doc.id));
+  const available=(item:QueueItem)=>Number(item.total?.kg??item.doc.data.net);
+  // A Sarya lot is used in full unless a smaller weight is entered.
+  const using=(item:QueueItem)=>op==='draw'?drawn[item.doc.id]??available(item).toFixed(3):String(available(item));
+  const grams=(kg:number)=>Math.round(kg*1000)/1000;
+  const input=grams(picked.reduce((total,item)=>total+(Number(using(item))||0),0));
+  const loss=op!=='charge'?0:picked.reduce((total,item)=>total+Number(item.doc.data.net)*
     Number(data.scrap_types.find(type=>type.id===item.doc.scrap_type_id)?.loss_pct??0)/100,0);
   const currentDoc=current?.doc??source;
   const relevantGross=op==='finalize'?currentDoc?.data.gross:form.gross;
@@ -97,6 +110,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const issuingMill=data.mills.find(mill=>mill.id===form.mill_id);
   const rollingPct=op==='issue'?issuingMill?.rolling_wastage_pct:currentDoc?.data.rolling_wastage_pct;
 
+  function pick(ids:string[]) {setSelected(ids);setMessage('');}
   function change(field:string,value:string) {
     setForm(old=>({...old,[field]:value}));if(field==='tare')setChoosingSlip(false);setMessage('');
   }
@@ -117,10 +131,13 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
     if(!command) {
       const tare=op==='unload'?form.tare?.trim():form.tare;
       const validation=schemas[op].safeParse({...form,tare,confirm_pre_tare:slipChoice==='pre_tare',slip_ids:selected,active,
+        source_ids:picked.map(item=>item.doc.id),lots:picked.map(item=>({id:item.doc.id,kg:using(item)})),
         source_id:form.source_id||undefined,party_id:form.party_id||undefined,table:master?.table});
       if(!validation.success){setMessage(validation.error.issues[0]?.message??'Check the form');return;}
       if(master?.table==='staff'&&!form.source_id){setMessage('Invite an Auth user or enter their existing Auth user ID.');return;}
       if(master?.table==='scrap_types'&&!form.loss_pct.trim()){setMessage('Enter the default melting loss percentage.');return;}
+      const over=op==='draw'&&picked.find(item=>Number(using(item))>available(item));
+      if(over){setMessage(over.doc.number+' has only '+displayKg(available(over))+' kg of Sarya.');return;}
       const body=validation.data as Record<string,unknown>;
       if(editing&&body.occurred_at===originalTime)delete body.occurred_at;
       if(body.occurred_at) {
@@ -173,23 +190,27 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
       <button type="button" onClick={onClose} disabled={saving} className="icon-button" aria-label="Close form" data-initial-focus><X size={20}/></button></header>
     <form className="dialog-form" onSubmit={event=>{event.preventDefault();void save();}} noValidate>
       <fieldset disabled={saving||!!retry} className="dialog-body form-fields">
-        {source&&<div className="form-hint"><strong>{source.number}</strong></div>}
+        {source&&!picker&&<div className="form-hint"><strong>{source.number}</strong></div>}
         {sourceLabels[op]&&!source&&select(sourceLabels[op],'source_id',(queues[op]??[]).map(({doc,total})=>({id:doc.id,
           name:doc.number+' · '+displayKg(total?.kg??doc.data.gross??doc.data.input_kg)+' kg'})))}
-        {current?.total&&<div className="form-hint">{accountNames[current.total.account]} <strong>{displayKg(current.total.kg)} kg</strong></div>}
+        {!picker&&current?.total&&<div className="form-hint">{accountNames[current.total.account]} <strong>{displayKg(current.total.kg)} kg</strong></div>}
         {['unload','correct_slip'].includes(op)&&<>
           {select('Supplier','supplier_id',data.suppliers.filter(item=>item.active||item.id===source?.supplier_id))}
           {select('Scrap type','scrap_type_id',data.scrap_types.filter(item=>item.active||item.id===source?.scrap_type_id))}
           {data.parties.length>0&&select('Other party (optional)','party_id',data.parties.filter(item=>item.active||item.id===source?.party_id))}
         </>}
-        {op==='charge'&&<><fieldset className="form-slip-picker"><legend>Finalized slips in the Godown</legend>
-          {(queues.charge??[]).map(({doc})=><label key={doc.id} className="check-row">
-            <input type="checkbox" checked={selected.includes(doc.id)} onChange={e=>setSelected(e.target.checked?[...selected,doc.id]:selected.filter(id=>id!==doc.id))}/>
-            <span><strong>{doc.number}</strong><small>{String(doc.data.scrap_type)} · {String(doc.data.supplier)}</small></span><b>{displayKg(doc.data.net)} kg</b>
-          </label>)}
-          {!queues.charge?.length&&<p>No finalized slips are available.</p>}</fieldset>
-          {!!selectedSlips.length&&<><div className="form-hint">Total net scrap <strong>{displayKg(input)} kg</strong></div>
-            <div className="form-hint">Expected Danda <strong>{displayKg(input-Math.round(loss*1000)/1000)} kg</strong></div></>}
+        {picker&&<><fieldset className="form-slip-picker"><legend>{picker.legend}</legend>
+          {choices.length>1&&<div className="pick-all"><span>{picked.length} of {choices.length} selected</span>
+            <button type="button" className="text-button" onClick={()=>pick(picked.length?[]:choices.slice(0,pickLimit).map(item=>item.doc.id))}>{picked.length?'Clear':choices.length>pickLimit?'Select first '+pickLimit:'Select all'}</button></div>}
+          {choices.map(item=>{const {doc}=item;const checked=selected.includes(doc.id);return <div key={doc.id} className="pick-row"><label className="check-row">
+            <input type="checkbox" checked={checked} onChange={e=>pick(e.target.checked?[...selected,doc.id]:selected.filter(id=>id!==doc.id))}/>
+            <span><strong>{doc.number}</strong><small>{op==='charge'?String(doc.data.scrap_type)+' · '+String(doc.data.supplier):
+              op==='draw'?[doc.data.source_number,doc.data.reference].filter(Boolean).join(' · '):pkStamp(doc.occurred_at)}</small></span><b>{displayKg(available(item))} kg</b>
+          </label>{op==='draw'&&checked&&<label className="pick-weight"><span>Sarya used<span className="sr-only"> from {doc.number}</span></span>
+            <div className="weight-input"><input inputMode="decimal" value={using(item)} onChange={e=>{const {value}=e.target;setDrawn(old=>({...old,[doc.id]:value}));setMessage('');}}/><span>kg</span></div></label>}</div>;})}
+          {!choices.length&&<p>{picker.empty}</p>}</fieldset>
+          {!!picked.length&&<div className="form-hint">{picker.total} <strong>{displayKg(input)} kg</strong></div>}
+          {op==='charge'&&!!picked.length&&<div className="form-hint">Expected Danda <strong>{displayKg(input-Math.round(loss*1000)/1000)} kg</strong></div>}
         </>}
         {op==='weigh'&&<>{numeric('Actual weighed Danda','actual_danda')}
           {currentDoc&&<div className="form-hint">Expected Danda <strong>{displayKg(expected)} kg</strong></div>}
@@ -205,8 +226,8 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
         {op==='return_sarya'&&numeric('Actual rolling wastage (optional)','rolling_loss')}
         {['issue','return_sarya'].includes(op)&&rollingPct!=null&&<div className="form-hint">Expected rolling wastage <strong>{displayKg(rollingPct)}%</strong></div>}
         {net!==null&&Number.isFinite(net)&&<div className="form-hint">Net weight <strong data-tone={kgTone('signed',net)}>{displayKg(net)} kg</strong></div>}
-        {op==='draw'&&<><div className="two-fields">{numeric('Sarya used','input_kg')}{numeric('Wire No. 8 produced','net')}</div>
-          {form.input_kg&&form.net&&<div className="form-hint">Drawing loss <strong data-tone={kgTone('red',Number(form.input_kg)-Number(form.net))}>{displayKg(Number(form.input_kg)-Number(form.net))} kg</strong></div>}</>}
+        {op==='draw'&&<>{numeric('Wire No. 8 produced','net')}
+          {!!picked.length&&form.net&&Number.isFinite(Number(form.net))&&<div className="form-hint">Drawing loss <strong data-tone={kgTone('red',grams(input-Number(form.net)))}>{displayKg(grams(input-Number(form.net)))} kg</strong></div>}</>}
         {editing&&<label className="field"><span>Reason for correction</span><textarea value={form.reason??''} onChange={e=>change('reason',e.target.value)} maxLength={1000}/></label>}
         {master&&<>{text('Name','name')}
           {master.table==='scrap_types'&&<>{text('Default melting loss (%)','loss_pct','0.000')}

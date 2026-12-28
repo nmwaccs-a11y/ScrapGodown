@@ -12,6 +12,7 @@ browser ── publishable key + staff login ──> public        read-only tab
 
 - **Reads** go to `public` tables and views. Row-level security returns rows only to active staff.
 - **Writes** have one entry point, `record_operation(key, operation, body)`. No API role can insert, update or delete a table row directly. Each call is atomic, serialized and safe to retry with the same key.
+- **Several sources** fit in one record: `charge` takes `slip_ids`, `issue` takes `source_ids` and `draw` takes `lots` with a weight for each. Every batch and lot keeps its own balance and movements. `issue` and `draw` still accept a single `source_id`.
 - **Reports** are `operation_report` and `ledger_report`. The register uses `search_documents`. `verify_slip` checks a printed slip's seal.
 
 ## Security rules
