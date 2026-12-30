@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Archive, Boxes, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Factory, FileText, Flame, Gauge, History, LayoutDashboard,
+import { AlertCircle, Archive, Boxes, Cable, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Factory, FileText, Flame, Gauge, History, LayoutDashboard,
   LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCcw, Search, Settings2, Truck, WifiOff, X } from 'lucide-react';
 import { demo } from './backend';
 import { SoundToggle } from './button-sounds';
@@ -10,7 +10,7 @@ import type { SlipScan } from './detail';
 import { AuditHistory, Ledger, Settings } from './control';
 import { OperationForm, operationLabels, pendingKey, submitCommand } from './forms';
 import type { Command, FormSpec, MasterData, QueueItem } from './forms';
-import { displayKg, errorMessage, kindStatuses, pkDate, pkUtc, roleNames, statusNames } from './model';
+import { displayKg, errorMessage, kindStatuses, pkDate, pkUtc, purityNames, roleNames, statusNames } from './model';
 import type { Account, Backend, Doc, Kind, Profile, Result, Total } from './model';
 import { Pagination, Records, Tabs } from './records';
 import { accountTone, kgTone } from './tone';
@@ -20,20 +20,22 @@ import { DESKTOP_RAIL_QUERY, readRailPreference, writeRailPreference } from './r
 
 const nav = [
   ['overview','Overview',LayoutDashboard],['slips','Scrap slips',FileText],['production','Godown production',Flame],
-  ['mills','Mill operations',Truck],['ledgers','Reports & ledgers',Boxes],
+  ['mills','Mill operations',Truck],['wire','Wire No. 8',Cable],
+  ['ledgers','Reports & ledgers',Boxes],
   ['audit','Audit history',History],['settings','Master data & users',Settings2],
 ] as const;
 type Page = typeof nav[number][0];
-const kinds:Partial<Record<Page,Kind[]>> = {slips:['slip'],production:['batch','weigh','draw','wire'],mills:['batch','issue','sarya']};
+const kinds:Partial<Record<Page,Kind[]>> = {slips:['slip'],production:['batch','weigh','draw'],mills:['batch','issue','sarya'],wire:['order','sale','wire']};
 const registerNames:Record<Kind,string>={slip:'Scrap slips',batch:'Furnace batches',weigh:'Danda weighings',
-  issue:'Danda dispatches',sarya:'Sarya returns',draw:'Wire drawings',wire:'Wire dispatches',opening:'Opening balances'};
+  issue:'Danda dispatches',sarya:'Sarya returns',draw:'Wire drawings',wire:'Sent against scrap',sale:'Sent on POs',order:'POs',opening:'Opening balances'};
 const actions:Partial<Record<Page,string[]>> = {
-  overview:['unload','charge'],slips:['unload','finalize'],production:['charge','weigh','draw','send_wire'],mills:['issue','return_sarya'],
+  overview:['unload','charge'],slips:['unload','finalize'],production:['charge','weigh','draw'],mills:['issue','return_sarya'],wire:['order','sell_wire','send_wire'],
 };
 const description:Record<Page,string> = {
   overview:'Track scrap, mill handoffs, and finished wire across your operation.',
   slips:'Create unloading slips, finalize tare, and retrieve signed versions.',
-  production:'Follow furnace charges, weighed Danda, and Wire No. 8 drawn and sent.',
+  production:'Follow furnace charges, weighed Danda, and Wire No. 8 drawn.',
+  wire:'Send wire against scrap or on a PO, and see how much of each PO is sent.',
   mills:'Dispatch Danda and record Sarya directly against the dispatched batch.',
   ledgers:'Review material movements and balances. Download or print the full selection as a PDF.',
 
@@ -49,7 +51,7 @@ const balanceLabels:Record<typeof balanceAccounts[number],string>={
 };
 const productionLabels={scrap_melted:'Scrap melted',danda_produced:'Danda produced',danda_dispatched:'Danda sent to mills',
   sarya_received:'Sarya received',wire_produced:'Wire No. 8 drawn'};
-const workIcons:Record<string,typeof Boxes>={finalize:FileText,charge:Flame,weigh:Gauge,issue:Truck,return_sarya:Archive,draw:Factory,send_wire:Truck};
+const workIcons:Record<string,typeof Boxes>={finalize:FileText,charge:Flame,weigh:Gauge,issue:Truck,return_sarya:Archive,draw:Factory,send_wire:Truck,sell_wire:Truck};
 const productionStages:Account[]=['furnace_scrap','godown_danda','mill_danda','godown_sarya','finished_wire'];
 const initial = (name:string)=>name.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
 
@@ -189,6 +191,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
   const filterCount=Object.entries(filters).filter(([key,value])=>key!=='kind'&&value).length;
   function clearFilters(){setSearch('');setFilters({...blank,kind:filters.kind});setOffset(0);}
   const quantity=(account:Account)=>totals.data.filter(item=>item.account===account).reduce((sum,row)=>sum+Number(row.kg),0);
+  const wireOf=(grade?:string)=>(queues.data.send_wire??[]).filter(item=>item.doc.data.purity===grade).reduce((sum,item)=>sum+Number(item.total?.kg??0),0);
   const select=(label:string,key:FilterKey,entries:{id:string;name:string}[]) => <label className="filter"><span>{label}</span>
     <select value={filters[key]} onChange={e=>change(key,e.target.value)}><option value="">All</option>
       {entries.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
@@ -235,8 +238,8 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
           <h1>{page==='overview'?'Operations overview':name}</h1>
           {page==='overview'?<p className="page-date"><CalendarDays size={15} aria-hidden="true"/>{pkDate(new Date())} <span aria-label="Pakistan Standard Time">PKT</span></p>:<p>{description[page]}</p>}</div>
           <div className="page-actions">
-            {(actions[page]??[]).map((op,index)=>{
-              const ActionIcon=op==='unload'?Plus:workIcons[op];
+            {(actions[page]??[]).filter(op=>op!=='order'||user.role==='admin').map((op,index)=>{
+              const ActionIcon=op==='unload'||op==='order'?Plus:workIcons[op];
               return <button type="button" className={'button '+(index===0?'primary':'secondary')} key={op} onClick={()=>setForm({operation:op})}>
                 <ActionIcon size={18} aria-hidden="true"/> {operationLabels[op]}</button>;
             })}</div></header>
@@ -281,6 +284,11 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
               <span className="unit"> kg</span>
             </div>)}
           </div></section>}
+          {page==='wire'&&<section className="panel production-panel" aria-labelledby="wire-stock"><div className="panel-heading"><div><h2 id="wire-stock">Wire No. 8 in stock</h2><p>Ready to send, by purity.</p></div></div>
+            <div className="metrics wire-metrics" aria-busy={queues.loading}>
+            {[...Object.entries(purityNames),...(wireOf()>0?[['','No purity yet']]:[])].map(([grade,label])=><div className="metric" key={grade} data-tone={kgTone(grade?'green':'red',wireOf(grade||undefined))}>
+              <p><MaterialSymbol account="finished_wire"/>{label}</p><strong>{queues.loading&&!Object.keys(queues.data).length?'…':displayKg(wireOf(grade||undefined))}</strong><span className="unit"> kg</span></div>)}
+          </div></section>}
           {page!=='slips'&&<Tabs items={kinds[page].map(kind=>[kind,registerNames[kind]])} value={category} onChange={value=>{setFilters(current=>({...current,kind:value,status:''}));setOffset(0);}}/>}
           {page==='slips'&&<Tabs items={[[ '', 'All slips' ],['pre_tare','Awaiting tare']]}
             value={filters.status==='pre_tare'?'pre_tare':''} onChange={value=>change('status',value)}/>}
@@ -294,8 +302,8 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
             <div className="filter-fold" id="register-filters" data-open={filtersOpen||undefined} inert={!filtersOpen}><div className="filters">
               {select('Physical status','status',(kindStatuses[category as Kind]??[]).map(id=>({id,name:statusNames[id]})))}
               {!!master.data.suppliers.length&&select('Supplier','supplier',master.data.suppliers)}
-              {!!master.data.scrap_types.length&&select('Scrap type','type',master.data.scrap_types)}
-              {!!master.data.mills.length&&select('Mill','mill',master.data.mills)}
+              {page!=='wire'&&!!master.data.scrap_types.length&&select('Scrap type','type',master.data.scrap_types)}
+              {page!=='wire'&&!!master.data.mills.length&&select('Mill','mill',master.data.mills)}
               <label className="filter"><span>From date</span><input type="date" value={filters.from} onChange={e=>change('from',e.target.value)}/></label>
               <label className="filter"><span>Through date</span><input type="date" value={filters.until} onChange={e=>change('until',e.target.value)}/></label>
             </div></div>

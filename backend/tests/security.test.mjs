@@ -31,7 +31,7 @@ test('API roles hold no privilege beyond staff reads and the published functions
     and has_function_privilege(r.oid,p.oid,'execute')`),[]);
   assert.deepEqual((await rows(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and has_function_privilege('authenticated',p.oid,'execute') order by 1`)).map(r=>r.proname),
-    ['begin_staff_invite','ledger_report','my_role','operation_report','record_operation','search_documents','verify_slip']);
+    ['begin_staff_invite','ledger_report','my_role','operation_report','record_operation','search_documents','verify_slip','wire_report']);
   assert.deepEqual(await rows(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace,
     unnest(array['anon','authenticated','service_role']) r
     where n.nspname in ('public','custody_private') and c.relkind='S' and has_sequence_privilege(r,c.oid,'usage,update')`),[]);
@@ -148,7 +148,7 @@ test('concurrent draws cannot overspend a lot',async()=>{
   await command(db,'admin','weigh',{source_id:batch.id,actual_danda:'100'});
   await command(db,'admin','issue',{source_id:batch.id,mill_id:mill,reference:'T1'});
   const lot=await command(db,'admin','return_sarya',{source_id:batch.id,gross:'100',tare:'0',reference:'T1'});
-  const results=await Promise.allSettled(Array.from({length:8},()=>command(db,'unloader','draw',{source_id:lot.id,input_kg:'30',net:'30'})));
+  const results=await Promise.allSettled(Array.from({length:8},()=>command(db,'unloader','draw',{source_id:lot.id,input_kg:'30',net:'30',purity:'pass'})));
   assert.equal(results.filter(r=>r.status==='fulfilled').length,3);
   const [{kg}]=await rows("select sum(kg) kg from public.movements where account='godown_sarya' and lot_id=$1",[lot.id]);
   assert.equal(Number(kg),10);

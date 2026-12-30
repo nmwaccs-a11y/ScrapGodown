@@ -47,10 +47,11 @@ export async function reconcile(db) {
   const issue = await command(db,'admin','issue',{source_id:batch.id,mill_id:mill,reference:'DEMO-042'});
   const firstReturn = await command(db,'admin','return_sarya',{source_id:batch.id,gross:'64',tare:'2',rolling_loss:'1',reference:'MILL-018'});
   const secondReturn = await command(db,'admin','return_sarya',{source_id:batch.id,gross:'32',tare:'2',rolling_loss:'2',reference:'MILL-019'});
-  const firstDraw = await command(db,'admin','draw',{source_id:firstReturn.id,input_kg:'62',net:'60'});
-  const secondDraw = await command(db,'admin','draw',{source_id:secondReturn.id,input_kg:'30',net:'30'});
-  const wireSent = await command(db,'admin','send_wire',{supplier_id:supplier,party_id:'50000000-0000-4000-8000-000000000001',kg:'40',reference:'WIRE-007'});
+  const firstDraw = await command(db,'admin','draw',{source_id:firstReturn.id,input_kg:'62',net:'60',purity:'pass'});
+  const secondDraw = await command(db,'admin','draw',{source_id:secondReturn.id,input_kg:'30',net:'30',purity:'special'});
+  const wireSent = await command(db,'admin','send_wire',{supplier_id:supplier,party_id:'50000000-0000-4000-8000-000000000001',purity:'pass',kg:'40',reference:'WIRE-007'});
+  const order = await command(db,'admin','order',{party_id:'50000000-0000-4000-8000-000000000001',purity:'special',kg:'25'});
   await command(db,'unloader','unload',{supplier_id:supplier,scrap_type_id:clean,gross:'12',confirm_pre_tare:true});
-  return {first,second,batch,weighed,issue,firstReturn,secondReturn,firstDraw,secondDraw,wireSent};
+  return {first,second,batch,weighed,issue,firstReturn,secondReturn,firstDraw,secondDraw,wireSent,order};
 }
 

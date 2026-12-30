@@ -3,14 +3,14 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { openDatabase } from '../backend/tests/support/database.mjs';
-import { asStaff, mill, reconcile, supplier } from '../backend/scripts/fixtures.mjs';
+import { asStaff, command, mill, reconcile, supplier } from '../backend/scripts/fixtures.mjs';
 
 let db;
 before(async()=>{db=await openDatabase();await reconcile(db);});
 after(async()=>{await db?.close();});
 const readAs=(role,text,args=[])=>asStaff(db,role,async tx=>(await tx.query(text,args)).rows);
 const operationReport=async(kind,from,through)=>
-  (await readAs('unloader','select public.operation_report($1,$2,$3) report',[kind,from,through]))[0].report;
+  (await readAs('unloader',`select public.${['orders','sent'].includes(kind)?'wire':'operation'}_report($1,$2,$3) report`,[kind,from,through]))[0].report;
 
 test('every report renders as PDF, including empty ranges and all pages beyond 50 rows',async()=>{
   const {ledgerPdf}=await import('../frontend/src/ledger-pdf.ts');
@@ -50,3 +50,18 @@ test('every report renders as PDF, including empty ranges and all pages beyond 5
   await check(operationView(await operationReport('production','2020-01-01','2020-01-01')),'empty');
 });
 
+test('a PO renders as PDF before and after wire is sent on it',async()=>{
+  const {poPdf}=await import('../frontend/src/order-pdf.ts');
+  const read=async kind=>(await readAs('admin','select * from public.documents where kind=$1 order by number',[kind]))
+    .map(doc=>({...doc,occurred_at:doc.occurred_at.toISOString()}));
+  const [order]=await read('order');
+  const blank=poPdf(order,[]);
+  assert.equal(blank.getNumberOfPages(),1);
+  await command(db,'admin','sell_wire',{source_id:order.id,kg:'10',reference:'PO-TRUCK'});
+  const [part]=await read('order');
+  const sales=await read('sale');
+  assert.deepEqual([part.status,part.data.sent,sales.length],['partly_sent',10,1]);
+  const pdf=poPdf(part,Array(60).fill(sales[0]));
+  assert.ok(pdf.getNumberOfPages()>1);
+  assert.match(Buffer.from(pdf.output('arraybuffer')).subarray(0,8).toString(),/^%PDF-/);
+});

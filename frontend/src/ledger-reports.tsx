@@ -4,7 +4,7 @@ import { useFeed } from './data';
 import { accountNames, displayKg, errorMessage, pkDate, pkInput } from './model';
 import { Pagination, Tabs } from './records';
 import { reportTitles } from './ledger-report';
-import { accountView, lossAccounts, operationTitles, operationView, stockAccounts } from './operation-report';
+import { accountView, isWireReport, lossAccounts, operationTitles, operationView, stockAccounts } from './operation-report';
 import { cellTone, kgTone } from './tone';
 import type { Backend, Doc } from './model';
 import type { MasterData } from './forms';
@@ -32,6 +32,7 @@ function LedgerReports({api,data,revision,open,group}:Props & {group:Group}) {
   const [mill,setMill]=useState('');
   const [batch,setBatch]=useState('');
   const [account,setAccount]=useState('');
+  const [buyer,setBuyer]=useState('');
   const [offset,setOffset]=useState(0);
   const [exporting,setExporting]=useState(false);
   const [exportError,setExportError]=useState('');
@@ -43,15 +44,17 @@ function LedgerReports({api,data,revision,open,group}:Props & {group:Group}) {
   const batches=useFeed<Doc[]>([],()=>group==='movements'?api.list<Doc>('documents',{filters:[
     {column:'kind',operator:'in',value:['batch','opening']},{column:'status',operator:'in',value:['sent_to_mill','partial_return','returned']},
     ...(mill?[{column:'mill_id',value:mill}]:[])],order:'number',descending:true,all:true}).then(rows=>rows.filter(doc=>doc.data.account!=='godown_sarya')):Promise.resolve([]),[api,group,mill,revision]);
-  const selection=accounts.length?accountNames[account as keyof typeof accountNames]||'All accounts':
+  const byBuyer=isWireReport(group);
+  const selection=byBuyer?[...data.suppliers,...data.parties].find(item=>item.id===buyer)?.name||'All customers':accounts.length?accountNames[account as keyof typeof accountNames]||'All accounts':
     group==='movements'?[data.mills.find(m=>m.id===mill)?.name||'All mills',batches.data.find(d=>d.id===batch)?.number].filter(Boolean).join(' · '):'';
   const dateError=(!from&&byParty)||!through?'Select both dates.':from>through?'The start date must be on or before the end date.':'';
-  const key=JSON.stringify([group,kind,selected,from,through,account,mill,batch,selection]);
+  const key=JSON.stringify([group,kind,selected,from,through,account,mill,batch,buyer,selection]);
   const feed=useFeed<{key:string;view:ReportView}|null>(null,async()=>{
     if(dateError||(byParty&&!selected))return null;
     const view=byParty?accountView(await api.rpc<LedgerReport>('ledger_report',{
       p_kind:kind,p_id:selected,p_from:from,p_through:through,
-    })):operationView(await api.rpc<OperationReport>('operation_report',{
+    })):byBuyer?operationView(await api.rpc<OperationReport>('wire_report',{p_kind:group,p_from:from||null,p_through:through,p_buyer:buyer||null}),selection):
+    operationView(await api.rpc<OperationReport>('operation_report',{
       p_kind:group,p_from:from||null,p_through:through,p_account:account||null,p_mill:mill||null,p_batch:batch||null,
     }),selection);
     return {key,view};
@@ -95,6 +98,10 @@ function LedgerReports({api,data,revision,open,group}:Props & {group:Group}) {
       </>}
       {!!accounts.length&&<label className="filter"><span>Account</span><select value={account} onChange={e=>{setAccount(e.target.value);resetPage();}}>
         <option value="">All accounts</option>{accounts.map(a=><option value={a} key={a}>{accountNames[a]}</option>)}</select></label>}
+      {byBuyer&&<label className="filter"><span>Customer</span><select value={buyer} onChange={e=>{setBuyer(e.target.value);resetPage();}}>
+        <option value="">All customers</option>
+        {([['Suppliers',data.suppliers],['Other parties',data.parties]] as const).map(([label,entries])=>entries.length>0&&<optgroup key={label} label={label}>
+          {entries.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>)}</select></label>}
       {group==='movements'&&<>
         <label className="filter"><span>Mill</span><select value={mill} onChange={e=>{setMill(e.target.value);setBatch('');resetPage();}}>
           <option value="">All mills</option>{data.mills.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>

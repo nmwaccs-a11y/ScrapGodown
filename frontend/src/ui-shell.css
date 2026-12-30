@@ -60,6 +60,7 @@
 /* A single readout strip on both the inventory and output screens. */
 .metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:13px;padding:0 var(--pad) var(--pad)}
 .production-panel .metrics{grid-template-columns:repeat(5,minmax(0,1fr))}
+.production-panel .wire-metrics{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
 .production-panel{margin-bottom:22px}
 .metric{min-width:0;container-type:inline-size;box-shadow:var(--inset);border-radius:16px;padding:16px 5px 17px;text-align:center}
 .metric dt,.metric p{font-size:clamp(.72rem,10.3cqi,.8rem);font-weight:620;line-height:1.25;color:var(--muted);margin:0 0 5px}

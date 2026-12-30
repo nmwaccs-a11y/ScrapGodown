@@ -94,7 +94,7 @@ test('Admin handles direct returns and partial drawings, ending with 90 kg finis
   assert.deepEqual(ledger.map(row=>row.entry),['Danda dispatched','Net Sarya returned','Rolling loss accounted','Net Sarya returned','Rolling loss accounted']);
   assert.deepEqual(ledger.map(row=>Number(row.batch_kg)),[95,33,32,2,0]);
   assert.equal(await weight('godown_sarya'),92);
-  const draw=(source_id,input_kg,net)=>operate('unloader','draw',{source_id,input_kg,net});
+  const draw=(source_id,input_kg,net)=>operate('unloader','draw',{source_id,input_kg,net,purity:'pass'});
   await assert.rejects(draw(first.id,'1','0'),/greater than zero/);
   await assert.rejects(draw(first.id,'1','2'),/cannot exceed/);
   await draw(first.id,'42','40');
@@ -125,7 +125,7 @@ test('both roles can read date-range mill and party ledgers while payments are u
   assert.equal(millReport.rows[0].expected,3.8);
   assert.deepEqual((await ledger('unloader','mill',mill,next,next)).rows,[]);
   const partyReport=await ledger('unloader','supplier',supplier);
-  assert.deepEqual(partyReport.summary,{opening:0,received:100,sent:0,pending:0,closing:100});
+  assert.deepEqual(partyReport.summary,{opening:0,received:100,sent:0,sold:0,pending:0,closing:100});
   assert.deepEqual(partyReport.rows.map(row=>[row.kind,row.received,row.balance]),[['slip',50,50],['slip',50,100]]);
   await assert.rejects(ledger('unloader','mill',mill,next,day),/date range/);
   await assert.rejects(operate('admin','post_slip',{source_id:chain.first.id,rate_pkr:'1'}),/unavailable for this role/);
@@ -144,7 +144,7 @@ test('Karachi dates include opening outstanding and matching party movements',as
   assert.deepEqual(result.report.summary,{opening:10,danda:0,sarya:6,wastage:1,closing:3});
   assert.equal(result.report.rows[0].balance,3);
   const [partyResult]=await readAs('unloader',"select public.ledger_report('party',$1,'2026-02-01','2026-02-02') as report",[party.id]);
-  assert.deepEqual(partyResult.report.summary,{opening:0,received:10,sent:0,pending:0,closing:10});
+  assert.deepEqual(partyResult.report.summary,{opening:0,received:10,sent:0,sold:0,pending:0,closing:10});
   const [nextDay]=await readAs('unloader',"select public.ledger_report('party',$1,'2026-02-02','2026-02-02') as report",[party.id]);
   assert.deepEqual([nextDay.report.summary.opening,nextDay.report.summary.closing,nextDay.report.rows],[10,10,[]]);
 });
@@ -216,7 +216,7 @@ test('handoffs reject reversed dates atomically and preserve the available quant
   await assert.rejects(run('return_sarya','11',receipt),/before dispatch/);
   const late=await run('return_sarya','15',receipt);
   await run('return_sarya','13',{...receipt,gross:'22'});
-  const draw=h=>operate('unloader','draw',{source_id:late.id,input_kg:'8',net:'7.999',occurred_at:time(h)});
+  const draw=h=>operate('unloader','draw',{source_id:late.id,input_kg:'8',net:'7.999',purity:'pass',occurred_at:time(h)});
   await assert.rejects(draw('14'),/cannot be before/);
   await draw('16');
   assert.equal(await weight('godown_sarya',late.id),2);
@@ -278,7 +278,7 @@ test('mixed batches match one source for combined filters and keep shared output
   assert.ok(!(await search(mixed)).some(row=>row.id===weighed.id));
   const [{report}]=await readAs('unloader',"select public.ledger_report('supplier',$1,$2,$2) report",[supplier,day]);
   // The ledger holds only this supplier's scrap, not what became of the batch.
-  assert.deepEqual(report.summary,{opening:0,received:20,sent:0,pending:0,closing:20});
+  assert.deepEqual(report.summary,{opening:0,received:20,sent:0,sold:0,pending:0,closing:20});
   assert.deepEqual(report.rows.map(row=>[row.number,row.gross,row.received]),[[a.number,20,20]]);
 });
 
@@ -330,7 +330,7 @@ test('one dispatch carries several batches, and each keeps its own balance and r
 
 test('one drawing uses several Sarya lots, in full or in part, and is counted once',async()=>{
   const {day,at,sa,sb,sc,report,found,otherSupplier,otherMill}=chain.many;
-  const draw=(lots,net,extra={})=>operate('unloader','draw',{occurred_at:at('06'),lots,net,...extra});
+  const draw=(lots,net,extra={})=>operate('unloader','draw',{occurred_at:at('06'),lots,net,purity:'pass',...extra});
   const lot=(s,kg)=>({id:s.id,kg});
   await assert.rejects(draw([],'1'),/1 to 100 distinct/);
   await assert.rejects(draw([lot(sa,'1'),lot(sa,'1')],'1'),/1 to 100 distinct/);
@@ -411,7 +411,7 @@ test('a dispatch follows its batches and closes with the last return',async()=>{
 test('sent wire leaves the oldest stock and settles the ledger of whoever received it',async()=>{
   const {day,at,report,found,otherSupplier,drawn,single}=chain.many;
   const party=await operate('admin','master',{table:'parties',name:'Wire receiver',active:true});
-  const send=(kg,extra={},key)=>operate('unloader','send_wire',{occurred_at:at('07'),supplier_id:supplier,kg,reference:'WIRE-1',...extra},key);
+  const send=(kg,extra={},key)=>operate('unloader','send_wire',{occurred_at:at('07'),supplier_id:supplier,purity:'pass',kg,reference:'WIRE-1',...extra},key);
   await assert.rejects(send('1',{supplier_id:undefined}),/Choose a supplier or other party/);
   await assert.rejects(send('1',{supplier_id:crypto.randomUUID()}),/active supplier/);
   await assert.rejects(send('1',{party_id:crypto.randomUUID()}),/active party/);
@@ -419,7 +419,7 @@ test('sent wire leaves the oldest stock and settles the ledger of whoever receiv
   await assert.rejects(send('1',{reference:' '}),/vehicle number/);
   await assert.rejects(send('1',{lots:[]}),/unexpected field/);
   // Wire drawn later cannot have left yet.
-  await assert.rejects(send('1',{occurred_at:at('05')}),/Only 0 kg/);
+  await assert.rejects(send('1',{occurred_at:at('05')}),/Only 0 kg of Pass Wire/);
   await assert.rejects(send('159.001'),/Only 159\.000 kg/);
   assert.equal(await weight('finished_wire',drawn.id),150);
 
@@ -434,10 +434,10 @@ test('sent wire leaves the oldest stock and settles the ledger of whoever receiv
   await assert.rejects(send('4.001'),/Only 4\.000 kg/);
 
   const one=await report('supplier',supplier);
-  assert.deepEqual(one.summary,{opening:0,received:140,sent:100,pending:0,closing:40});
+  assert.deepEqual(one.summary,{opening:0,received:140,sent:100,sold:0,pending:0,closing:40});
   assert.deepEqual(one.rows.map(r=>[r.kind,r.received,r.sent,r.balance]),[['slip',100,null,100],['slip',40,null,140],['wire',null,100,40]]);
   assert.equal(one.rows.at(-1).counterpart,'Wire receiver');
-  assert.deepEqual((await report('supplier',otherSupplier)).summary,{opening:0,received:60,sent:55,pending:0,closing:5});
+  assert.deepEqual((await report('supplier',otherSupplier)).summary,{opening:0,received:60,sent:55,sold:0,pending:0,closing:5});
   // More wire than scrap leaves a minus balance.
   assert.equal((await report('party',party.id)).summary.closing,-100);
 
@@ -461,7 +461,7 @@ test('opening balances start account ledgers without counting as scrap or wire',
   assert.equal(docs.length,1);
   assert.match(docs[0].number,/^OPN-\d{4}-0001$/);
   assert.equal((await execute('select count(*)::int n from public.movements where document_id=$1',[docs[0].id])).rows[0].n,0);
-  assert.deepEqual((await report('supplier',owner.id)).summary,{opening:250.5,received:0,sent:0,pending:0,closing:250.5});
+  assert.deepEqual((await report('supplier',owner.id)).summary,{opening:250.5,received:0,sent:0,sold:0,pending:0,closing:250.5});
   assert.deepEqual((await report('supplier',owner.id)).rows.map(r=>[r.kind,r.opened,r.received,r.sent,r.balance]),[['opening',250.5,null,null,250.5]]);
   assert.equal((await report('supplier',owner.id,'2021-01-01','2021-12-31')).summary.closing,0);
 
@@ -489,7 +489,7 @@ test('opening balances start account ledgers without counting as scrap or wire',
   await assert.rejects(fix(chain.first.id,{kg:'5'}),/Choose an opening balance/);
   // They already hold more wire than their scrap covers.
   await fix(docs[0].id,{kg:'40',advance:true});
-  assert.deepEqual((await report('supplier',owner.id)).summary,{opening:-40,received:100,sent:0,pending:0,closing:60});
+  assert.deepEqual((await report('supplier',owner.id)).summary,{opening:-40,received:100,sent:0,sold:0,pending:0,closing:60});
   assert.deepEqual((await report('supplier',owner.id)).rows.map(r=>r.balance),[-40,60]);
   const [event]=await readAs('admin',"select details from public.audit where target_id=$1 and action='correct_opening'",[docs[0].id]);
   assert.deepEqual([event.details.before.values.kg,event.details.after.values.kg,event.details.reason],[250.5,-40,'Recounted stock']);
@@ -514,7 +514,7 @@ test('opening stock runs through every step and stays out of production and inta
   const [held]=await readAs('admin',"select * from public.documents where kind='opening' and mill_id=$1",[holder.id]);
   assert.deepEqual([held.status,held.data.expected_rolling_loss],['sent_to_mill',1]);
   const scrap=await open('scrap','100',{scrap_type_id:clean}),furnace=await open('furnace_scrap','60',{scrap_type_id:mixed});
-  const danda=await open('godown_danda','40'),sarya=await open('godown_sarya','20'),wire=await open('finished_wire','10');
+  const danda=await open('godown_danda','40'),sarya=await open('godown_sarya','20'),wire=await open('finished_wire','10',{purity:'pass'});
   assert.deepEqual([scrap.status,furnace.status,danda.status,sarya.status,wire.status],['final','melting','danda_ready','returned','finished']);
   const report=async(kind,...rest)=>operationReport(kind,day,day,...rest);
   assert.deepEqual((await report('godown')).summary,{scrap:100,furnace_scrap:60,godown_danda:40,godown_sarya:20,finished_wire:10});
@@ -563,10 +563,10 @@ test('opening stock runs through every step and stays out of production and inta
   assert.equal(mills.rows[2].batches,held.number);
   assert.deepEqual((await report('movements',null,holder.id)).summary,mills.summary);
 
-  const drawn=await run('draw','05',{lots:[{id:sarya.id,kg:'20'},{id:part.id,kg:'30'}],net:'48'});
+  const drawn=await run('draw','05',{lots:[{id:sarya.id,kg:'20'},{id:part.id,kg:'30'}],net:'48',purity:'pass'});
   assert.equal((await load(sarya.id)).status,'used');
   assert.equal((await load(drawn.id)).mill_id,holder.id);
-  const out=await run('send_wire','06',{supplier_id:supplier,kg:'15',reference:'W'});
+  const out=await run('send_wire','06',{supplier_id:supplier,purity:'pass',kg:'15',reference:'W'});
   assert.deepEqual((await load(out.id)).data.items.map(i=>[i.id,Number(i.kg)]),[[wire.id,10],[drawn.id,5]]);
   await assert.rejects(fix(wire.id,'20'),/already used/);
 
@@ -581,4 +581,89 @@ test('opening stock runs through every step and stays out of production and inta
   assert.deepEqual(byType.map(r=>r.id),[batch.id]);
   const weighed=await readAs('unloader',"select id from public.search_documents(p_kind=>'weigh',p_mill=>$1)",[holder.id]);
   assert.equal(weighed.length,2);
+});
+
+test('wire sent on a PO counts against the PO and never against the material balance',async()=>{
+  const day='2020-06-01',at=h=>day+'T'+h+':00:00Z';
+  const stock=(kg,purity,h='00')=>operate('admin','opening',{occurred_at:at(h),account:'finished_wire',kg,purity});
+  await assert.rejects(stock('10'),/Choose the purity/);
+  await assert.rejects(stock('10','best'),/Choose the purity/);
+  const pass=await stock('100','pass'),special=await stock('40','special');
+  const buyer=await operate('admin','master',{table:'parties',name:'Direct buyer',active:true});
+  const order=(extra={},role='admin')=>operate(role,'order',{occurred_at:at('01'),party_id:buyer.id,purity:'pass',kg:'60',buyer_ref:'THEIR-9',...extra});
+  await assert.rejects(order({},'unloader'),/Only Admin/);
+  await assert.rejects(order({supplier_id:supplier}),/Choose one buyer/);
+  await assert.rejects(order({party_id:undefined}),/Choose one buyer/);
+  await assert.rejects(order({party_id:crypto.randomUUID()}),/active buyer/);
+  await assert.rejects(order({purity:undefined}),/Choose the purity/);
+  await assert.rejects(order({kg:'0'}),/greater than zero/);
+  await assert.rejects(order({rate:'5'}),/unexpected field/);
+  const po=await order();
+  assert.match(po.number,/^PO-\d{4}-\d{4}$/);
+  assert.equal(po.status,'open');
+
+  const sell=(kg,extra={},key)=>operate('unloader','sell_wire',{occurred_at:at('02'),source_id:po.id,kg,reference:'TRK-1',...extra},key);
+  const state=async id=>{const d=await load(id);return [d.status,Number(d.data.sent)];};
+  await assert.rejects(sell('1',{source_id:pass.id}),/Choose a PO/);
+  await assert.rejects(sell('1',{occurred_at:at('00')}),/cannot be before PO/);
+  await assert.rejects(sell('100.001'),/Only 100\.000 kg of Pass/);
+  await assert.rejects(sell('1',{reference:' '}),/vehicle number/);
+  await assert.rejects(sell('1',{purity:'special'}),/unexpected field/);
+  assert.deepEqual(await state(po.id),['open',0]);
+  const key=crypto.randomUUID();
+  const first=await sell('25',{},key);
+  assert.deepEqual(await sell('25',{},key),first);
+  assert.match(first.number,/^SAL-/);
+  assert.deepEqual(await state(po.id),['partly_sent',25]);
+  const sale=await load(first.id);
+  assert.deepEqual([sale.party_id,sale.data.purity,sale.data.party,sale.data.source_number],[buyer.id,'pass','Direct buyer',po.number]);
+  assert.deepEqual([await weight('finished_wire',pass.id),await weight('finished_wire',special.id)],[75,40]);
+
+  // Closing stops deliveries. Reopening works the status out again.
+  const change=(kg,closed,extra={},role='admin')=>operate(role,'correct_order',{source_id:po.id,kg,closed,reason:'Buyer changed it',...extra});
+  await assert.rejects(change('60',true,{},'unloader'),/Only Admin/);
+  await assert.rejects(change('60',true,{reason:'x'}),/reason of 5/);
+  await assert.rejects(change('60','yes'),/closed/);
+  assert.equal((await change('60',true)).status,'closed');
+  await assert.rejects(sell('1'),/is closed/);
+  assert.equal((await change('60',false)).status,'partly_sent');
+  await sell('40',{occurred_at:at('03')});
+  assert.deepEqual(await state(po.id),['completed',65]);
+  await assert.rejects(sell('1',{occurred_at:at('03')}),/already complete/);
+  assert.equal((await change('80',false)).status,'partly_sent');
+
+  // Wire sent against scrap to the same buyer is the only thing in the balance.
+  await operate('unloader','send_wire',{occurred_at:at('04'),party_id:buyer.id,purity:'special',kg:'15',reference:'TRK-2'});
+  await assert.rejects(operate('unloader','send_wire',{occurred_at:at('04'),party_id:buyer.id,kg:'1',reference:'T'}),/Choose the purity/);
+  await assert.rejects(operate('unloader','send_wire',{occurred_at:at('04'),party_id:buyer.id,purity:'fail',kg:'1',reference:'T'}),/Only 0 kg of Fail/);
+  const [{report:ledger}]=await readAs('unloader',"select public.ledger_report('party',$1,$2,$2) report",[buyer.id,day]);
+  assert.deepEqual(ledger.summary,{opening:0,received:0,sent:15,sold:65,pending:0,closing:-15});
+  assert.deepEqual(ledger.rows.map(r=>[r.kind,r.sent,r.purity]),[['wire',15,'special']]);
+  // An opening may come after a PO delivery, because the two never meet.
+  await operate('admin','opening',{occurred_at:at('03'),account:'party',party_id:buyer.id,kg:'5'});
+
+  const wire=async(kind,...rest)=>(await readAs('unloader','select public.wire_report($1,$2,$3,$4) report',[kind,...rest]))[0].report;
+  const orders=await wire('orders',day,day,buyer.id);
+  assert.deepEqual(orders.summary,{ordered:80,sent:65,remaining:15});
+  assert.deepEqual(orders.rows.map(r=>[r.number,r.buyer,r.buyer_ref,r.status,r.remaining]),[[po.number,'Direct buyer','THEIR-9','partly_sent',15]]);
+  assert.deepEqual((await wire('orders',day,day,supplier)).rows,[]);
+  const sent=await wire('sent',day,day,null);
+  assert.deepEqual(sent.summary,{total:80,scrap:15,direct:65,fail:0,pass:65,special:15});
+  assert.deepEqual(sent.rows.map(r=>[r.kind,r.order_number]),[['sale',po.number],['sale',po.number],['wire',null]]);
+  await assert.rejects(wire('other',day,day,null),/valid wire report/);
+  const {summary}=await operationReport('reconcile',day,day);
+  assert.deepEqual([summary.sent,summary.difference],[80,0]);
+  assert.equal(Number((await readAs('admin','select difference_kg from public.reconciliation'))[0].difference_kg),0);
+
+  // A wrong purity moves what is left, not what has gone.
+  const grade=(source_id,purity)=>operate('unloader','grade_wire',{source_id,purity,reason:'Tested again'});
+  await assert.rejects(grade(po.id,'fail'),/Wire No. 8 lot/);
+  await grade(pass.id,'special');
+  await assert.rejects(sell('1',{occurred_at:at('05')}),/Only 0 kg of Pass/);
+  assert.equal((await load(first.id)).data.purity,'pass');
+  await operate('unloader','send_wire',{occurred_at:at('05'),party_id:buyer.id,purity:'special',kg:'60',reference:'TRK-3'});
+  await assert.rejects(grade(pass.id,'pass'),/left in stock/);
+  const found=async where=>(await readAs('unloader',`select id from public.search_documents(${where})`)).map(r=>r.id);
+  assert.deepEqual(await found(`p_kind=>'order'`),[po.id]);
+  assert.equal((await found(`p_kind=>'sale',p_supplier=>'${supplier}'`)).length,0);
 });

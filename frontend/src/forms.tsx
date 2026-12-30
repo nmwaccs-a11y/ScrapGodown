@@ -4,12 +4,13 @@ import { z } from 'zod';
 import { SaveError } from './backend';
 import { useFocusSurface } from './ui-focus';
 import { kgTone } from './tone';
-import { accountNames, displayKg, errorMessage, openingNames, pkInput, pkStamp, pkUtc, roleNames, weight } from './model';
-import type { Backend, Doc, Lot, Master, OpeningAccount, Profile, Result } from './model';
+import { accountNames, displayKg, errorMessage, openingNames, pkInput, pkStamp, pkUtc, purityName, purityNames, roleNames, weight } from './model';
+import type { Backend, Doc, Lot, Master, OpeningAccount, Profile, Purity, Result } from './model';
 
 export const operationLabels: Record<string,string> = {
   unload:'New scrap slip',finalize:'Finalize tare',charge:'Charge furnace',weigh:'Weigh Danda',issue:'Dispatch Danda',
-  return_sarya:'Record Sarya return',draw:'Draw Wire No. 8',send_wire:'Send Wire No. 8',correct_slip:'Correct slip',
+  return_sarya:'Record Sarya return',draw:'Draw Wire No. 8',send_wire:'Send wire against scrap',
+  order:'New PO',sell_wire:'Send wire on a PO',correct_order:'Change PO',grade_wire:'Change purity',correct_slip:'Correct slip',
   opening:'Add opening balance',correct_opening:'Correct opening balance',
   master:'Edit master data',invite_staff:'Invite staff',first_admin:'First Admin access',
 };
@@ -32,7 +33,7 @@ export async function submitCommand(api:Backend,id:string,command:Command) {
   }
 }
 
-const sourceLabels:Record<string,string>={finalize:'Pre-tare slip',weigh:'Charged furnace batch',return_sarya:'Dispatched mill batch'};
+const sourceLabels:Record<string,string>={finalize:'Pre-tare slip',weigh:'Charged furnace batch',return_sarya:'Dispatched mill batch',sell_wire:'PO'};
 // These records take any number of sources, chosen from a list.
 const pickers:Record<string,{legend:string;empty:string;total:string}>={
   charge:{legend:'Finalized slips in the Godown',empty:'No finalized slips are available.',total:'Total net scrap'},
@@ -50,6 +51,8 @@ const slip={...common,supplier_id:choose('a supplier'),scrap_type_id:choose('a s
 const percent=(label:string)=>z.string().trim().refine(v=>!v||/^\d{1,3}(\.\d{1,3})?$/.test(v)&&Number(v)<=100,'Enter '+label+' from 0 to 100').optional().transform(v=>v||undefined);
 // Checked after trimming, so a blank tare still means the slip has none yet.
 const blankOr=(label:string)=>z.string().trim().refine(v=>!v||weight(label,true).safeParse(v).success,'Enter '+label+' in kg, such as 1200.5').optional().transform(v=>v||undefined);
+const purity=z.enum(Object.keys(purityNames) as Purity[],'Choose the purity');
+const vehicle=required('a vehicle number').max(120);
 const optionalTare=blankOr('the tare weight');
 const schemas:Record<string,z.ZodType>={
   unload:z.object({...slip,tare:optionalTare,confirm_pre_tare:z.boolean()}),
@@ -60,12 +63,17 @@ const schemas:Record<string,z.ZodType>={
   issue:z.object({...common,source_ids:z.array(scope).min(1,'Select at least one Danda-ready batch').max(pickLimit),mill_id:choose('a rolling mill'),reference:required('a vehicle number').max(120)}),
   return_sarya:z.object({...common,source_id:choose('a dispatched mill batch'),gross:weight('the gross weight',true),tare:weight('the tare weight',true),
     rolling_loss:blankOr('the rolling wastage'),reference:required('a vehicle number').max(120)}),
-  draw:z.object({...common,lots:z.array(z.object({id:scope,kg:weight('the Sarya used from each lot')})).min(1,'Select at least one Sarya lot').max(pickLimit),net:weight('the Wire No. 8 produced')}),
+  draw:z.object({...common,lots:z.array(z.object({id:scope,kg:weight('the Sarya used from each lot')})).min(1,'Select at least one Sarya lot').max(pickLimit),net:weight('the Wire No. 8 produced'),purity}),
   send_wire:z.object({...common,supplier_id:z.string().transform(v=>v||undefined),party_id:scope.optional(),
-    kg:weight('the Wire No. 8 sent'),reference:required('a vehicle number').max(120)}),
+    purity,kg:weight('the Wire No. 8 sent'),reference:vehicle}),
+  order:z.object({...common,supplier_id:scope.optional(),party_id:scope.optional(),purity,kg:weight('the PO weight'),
+    buyer_ref:z.string().trim().max(120).optional().transform(v=>v||undefined)}),
+  sell_wire:z.object({...common,source_id:choose('a PO'),kg:weight('the Wire No. 8 sent'),reference:vehicle}),
+  correct_order:z.object({source_id:scope,kg:weight('the PO weight'),closed:z.boolean(),reason}),
+  grade_wire:z.object({source_id:scope,purity,reason}),
   opening:z.object({...common,account:z.enum(Object.keys(openingNames) as OpeningAccount[],'Choose what this opening balance is for'),
     supplier_id:choose('a supplier').optional(),party_id:choose('an other party').optional(),mill_id:choose('a mill').optional(),
-    scrap_type_id:choose('a scrap type').optional(),kg:weight('the opening balance'),advance:z.literal(true).optional()}),
+    scrap_type_id:choose('a scrap type').optional(),purity:purity.optional(),kg:weight('the opening balance'),advance:z.literal(true).optional()}),
   correct_opening:z.object({...common,source_id:scope,reason,kg:weight('the opening balance',true),advance:z.literal(true).optional()}),
   master:z.object({occurred_at:z.string().optional(),opening_kg:blankOr('the opening balance'),advance:z.literal(true).optional(),source_id:scope.optional(),table:z.enum(['staff','suppliers','parties','mills','scrap_types']),
     name:required('a name').max(120),active:z.boolean(),loss_pct:percent('the melting loss'),rolling_wastage_pct:percent('the rolling wastage'),role:z.enum(['admin','unloader']).optional(),description:z.string().max(1000)}),
@@ -88,6 +96,8 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const {operation:op,master,source}=spec;
   const editing=op==='correct_slip';
   const fixing=op==='correct_opening';
+  const changing=op==='correct_order';
+  const grading=op==='grade_wire';
   // A new supplier, party or mill can be saved together with its opening balance.
   const newAccount=master&&!master.entry?masterOpening[master.table]:undefined;
   const originalTime=(editing||fixing)&&source?new Date(Date.parse(source.occurred_at)+5*3600_000).toISOString().slice(0,19):undefined;
@@ -96,12 +106,14 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
     notes:editing||fixing?String(source?.data.notes??''):'', reference:'',
     source_id:source?.id??master?.entry?.id??'', supplier_id:source?.supplier_id??'',scrap_type_id:source?.scrap_type_id??'',party_id:source?.party_id??'',
     gross:editing?String(source?.data.gross??''):'',tare:editing?String(source?.data.tare??''):'',
-    kg:fixing?String(Math.abs(Number(source?.data.kg))):'',advance:fixing&&Number(source?.data.kg)<0?'yes':'',
+    purity:grading?String(source?.data.purity??''):'',buyer:'',
+    kg:changing?String(source?.data.kg):fixing?String(Math.abs(Number(source?.data.kg))):'',advance:fixing&&Number(source?.data.kg)<0?'yes':'',
     account:spec.opening?.account??'',opening_date:(originalTime??pkInput()).slice(0,10),
     ...(spec.opening?.owner?{[openingOwner[spec.opening.account]!]:spec.opening.owner}:{}),
     name:master?.entry?.name??'',loss_pct:master?.entry?.loss_pct?.toString()??'',description:master?.entry?.description??'',rolling_wastage_pct:user.role==='admin'?String(master?.entry?.rolling_wastage_pct??'0'):'',role:master?.entry?.role??'unloader',
   });
   const [active,setActive]=useState(master?.entry?.active??true);
+  const [closed,setClosed]=useState(source?.status==='closed');
   const picker=pickers[op];
   const [selected,setSelected]=useState<string[]>(picker&&source?[source.id]:[]);
   const [drawn,setDrawn]=useState<Record<string,string>>({});
@@ -134,8 +146,13 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const unaccounted=outstanding==null||net==null?null:grams(Number(outstanding)-net);
   const remaining=unaccounted==null?null:grams(unaccounted-(Number(form.rolling_loss)||0));
   // Wire leaves from the oldest drawings first, so only the total matters here.
-  const wireStock=op==='send_wire'?grams((queues.send_wire??[]).reduce((total,item)=>total+available(item),0)):null;
+  const stockOf=(grade:unknown)=>grams((queues.send_wire??[]).filter(item=>item.doc.data.purity===grade).reduce((total,item)=>total+available(item),0));
+  const wireGrade=op==='send_wire'?form.purity:op==='sell_wire'?currentDoc?.data.purity:undefined;
+  const wireStock=wireGrade?stockOf(wireGrade):null;
+  const ungraded=op==='send_wire'?stockOf(undefined):0;
   const wireLeft=wireStock!==null&&form.kg?.trim()&&Number.isFinite(Number(form.kg))?grams(wireStock-Number(form.kg)):null;
+  const orderLeft=op==='sell_wire'&&currentDoc?grams(Number(currentDoc.data.kg)-Number(currentDoc.data.sent)):null;
+  const orderAfter=orderLeft!==null&&form.kg?.trim()&&Number.isFinite(Number(form.kg))?grams(orderLeft-Number(form.kg)):null;
   const preTare=editing&&source?.status==='pre_tare';
   const issuingMill=data.mills.find(mill=>mill.id===form.mill_id);
   const rollingPct=op==='issue'?issuingMill?.rolling_wastage_pct:currentDoc?.data.rolling_wastage_pct;
@@ -176,6 +193,9 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
     if(!command) {
       const tare=op==='unload'?form.tare?.trim():form.tare;
       if(op==='send_wire'&&!form.supplier_id&&!form.party_id){setMessage('Choose who the wire goes to');return;}
+      if(op==='order'&&!form.buyer){setMessage('Choose the buyer');return;}
+      if(op==='opening'&&openingFor==='finished_wire'&&!form.purity){setMessage('Choose the purity');return;}
+      const [buyerField,buyer]=form.buyer.split(':');
       const starting=op==='opening'||Boolean(newAccount&&form.opening_kg?.trim()&&Number(form.opening_kg)!==0);
       if(op==='opening'&&ownerField&&!form[ownerField]) {
         setMessage('Choose '+({supplier_id:'a supplier',party_id:'an other party',mill_id:'a mill',scrap_type_id:'a scrap type'})[ownerField]);return;
@@ -186,7 +206,9 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
         opening_kg:starting?form.opening_kg:undefined,advance:(starting||fixing)&&isAccount&&form.advance?true:undefined,
         supplier_id:owner('supplier_id'),mill_id:owner('mill_id'),scrap_type_id:owner('scrap_type_id'),tare,confirm_pre_tare:slipChoice==='pre_tare',slip_ids:selected,active,
         source_ids:picked.map(item=>item.doc.id),lots:picked.map(item=>({id:item.doc.id,kg:using(item)})),
-        source_id:form.source_id||undefined,party_id:owner('party_id')||undefined,table:master?.table});
+        source_id:form.source_id||undefined,party_id:owner('party_id')||undefined,table:master?.table,closed,
+        purity:op==='opening'&&openingFor!=='finished_wire'?undefined:form.purity,
+        ...(op==='order'?{supplier_id:undefined,party_id:undefined,[buyerField]:buyer}:{})});
       if(!validation.success){setMessage(validation.error.issues[0]?.message??'Check the form');return;}
       if(master?.table==='staff'&&!form.source_id){setMessage('Invite an Auth user or enter their existing Auth user ID.');return;}
       if(master?.table==='scrap_types'&&!form.loss_pct.trim()){setMessage('Enter the default melting loss percentage.');return;}
@@ -238,8 +260,12 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const numeric=(label:string,field:string,unit='kg')=><label className="field" key={field}><span>{label}</span>
     <div className="weight-input"><input inputMode="decimal" value={form[field]??''} onChange={e=>change(field,e.target.value)} placeholder={unit==='PKR'?'0.00':'0.000'}/><span>{unit}</span></div></label>;
   const select=(label:string,field:string,entries:{id:string;name:string}[])=><label className="field" key={field}><span>{label}</span>
-    <select value={form[field]??''} onChange={e=>change(field,e.target.value)}><option value="">Select {label.toLowerCase()}</option>
+    <select value={form[field]??''} onChange={e=>change(field,e.target.value)}><option value="">Select {label==='PO'?'a PO':label.toLowerCase()}</option>
       {entries.map(entry=><option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>;
+  const buyerSelect=<label className="field"><span>Buyer</span><select value={form.buyer} onChange={e=>change('buyer',e.target.value)}><option value="">Select buyer</option>
+    {([['Other parties','party_id',data.parties],['Suppliers','supplier_id',data.suppliers]] as const).map(([label,field,entries])=>entries.some(item=>item.active)&&
+      <optgroup key={field} label={label}>{entries.filter(item=>item.active).map(item=><option key={item.id} value={field+':'+item.id}>{item.name}</option>)}</optgroup>)}</select></label>;
+  const puritySelect=(stock=false)=>select('Purity','purity',Object.entries(purityNames).map(([id,name])=>({id,name:stock?name+' · '+displayKg(stockOf(id))+' kg in stock':name})));
   const openingFields=(field:string,label:string)=><>
     {numeric(label,field)}
     {isAccount&&<label className="field"><span>Balance type</span><select value={form.advance} onChange={e=>change('advance',e.target.value)}>
@@ -257,7 +283,8 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
       <fieldset disabled={saving||!!retry} className="dialog-body form-fields">
         {source&&!picker&&<div className="form-hint"><strong>{source.number}</strong></div>}
         {sourceLabels[op]&&!source&&select(sourceLabels[op],'source_id',(queues[op]??[]).map(({doc,total})=>({id:doc.id,
-          name:doc.number+' · '+displayKg(total?.kg??doc.data.gross??doc.data.input_kg)+' kg'})))}
+          name:op==='sell_wire'?[doc.number,doc.data.supplier??doc.data.party,purityName(doc.data.purity),displayKg(Math.max(0,Number(doc.data.kg)-Number(doc.data.sent)))+' kg left'].join(' · '):
+            doc.number+' · '+displayKg(total?.kg??doc.data.gross??doc.data.input_kg)+' kg'})))}
         {!picker&&current?.total&&<div className="form-hint">{accountNames[current.total.account]} <strong>{displayKg(current.total.kg)} kg</strong></div>}
         {['unload','correct_slip'].includes(op)&&<>
           {select('Supplier','supplier_id',data.suppliers.filter(item=>item.active||item.id===source?.supplier_id))}
@@ -286,6 +313,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
           {ownerField==='party_id'&&select('Other party','party_id',data.parties)}
           {ownerField==='mill_id'&&select('Mill','mill_id',data.mills)}
           {ownerField==='scrap_type_id'&&select('Scrap type','scrap_type_id',data.scrap_types)}
+          {openingFor==='finished_wire'&&puritySelect()}
           {openingFor&&openingFields('kg',isAccount?'Balance':'Weight')}
         </>}
         {fixing&&<><div className="form-hint">{openingNames[openingFor as OpeningAccount]} <strong>{String(source?.data.supplier??source?.data.party??source?.data.mill_name??source?.data.scrap_type??'')}</strong></div>
@@ -299,13 +327,29 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
         {op==='send_wire'&&<>
           {select('Supplier','supplier_id',data.suppliers.filter(item=>item.active))}
           {data.parties.length>0&&select('Other party','party_id',data.parties.filter(item=>item.active))}
-          <p className="field-help">Choose who the wire goes to. Choose both if their scrap slips name both.</p>
-          {numeric('Wire No. 8 sent','kg')}
-          <div className="form-hint">Wire No. 8 in stock <strong data-tone={kgTone('green',wireStock)}>{displayKg(wireStock)} kg</strong></div>
-          {wireLeft!==null&&<div className="form-hint">{wireLeft<0?'More than the wire in stock, by':'Left in stock after this'} <strong data-tone={wireLeft<0?'red':undefined}>{displayKg(Math.abs(wireLeft))} kg</strong></div>}
+          <p className="field-help">Choose who the wire goes to. Choose both if their scrap slips name both. This wire counts in their material balance.</p>
+          {puritySelect(true)}
+          {ungraded>0&&<p className="field-help">Another {displayKg(ungraded)} kg has no purity yet. Open its wire drawing to set one.</p>}
         </>}
+        {op==='sell_wire'&&currentDoc&&<>
+          <div className="form-hint">Buyer <strong>{String(currentDoc.data.supplier??currentDoc.data.party)}</strong></div>
+          <div className="form-hint">Purity <strong>{purityName(currentDoc.data.purity)}</strong></div>
+          <div className="form-hint">Left on this PO <strong>{displayKg(orderLeft)} kg</strong></div>
+        </>}
+        {['send_wire','sell_wire'].includes(op)&&<>
+          {numeric('Wire No. 8 sent','kg')}
+          {wireStock!==null&&<div className="form-hint">{purityName(wireGrade)} wire in stock <strong data-tone={kgTone('green',wireStock)}>{displayKg(wireStock)} kg</strong></div>}
+          {wireLeft!==null&&<div className="form-hint">{wireLeft<0?'More than the wire in stock, by':'Left in stock after this'} <strong data-tone={wireLeft<0?'red':undefined}>{displayKg(Math.abs(wireLeft))} kg</strong></div>}
+          {orderAfter!==null&&<div className="form-hint"><span>{orderAfter<0?'More than the PO, by':orderAfter===0?'This completes the PO.':'Left on the PO after this'}</span>
+            {orderAfter!==0&&<strong data-tone={orderAfter<0?'red':'blue'}>{displayKg(Math.abs(orderAfter))} kg</strong>}</div>}
+        </>}
+        {op==='order'&&<>{buyerSelect}{puritySelect()}{numeric('Wire No. 8 ordered','kg')}{text('Buyer’s own PO number (optional)','buyer_ref')}
+          <p className="field-help">For wire sold directly, not against scrap. It never enters the buyer’s material balance.</p></>}
+        {changing&&<><div className="form-hint">Sent so far <strong>{displayKg(source?.data.sent)} kg</strong></div>{numeric('Wire No. 8 ordered','kg')}
+          <label className="checkbox"><input type="checkbox" checked={closed} onChange={e=>{setClosed(e.target.checked);setMessage('');}}/> Close this PO, no more wire will be sent</label></>}
+        {grading&&<>{puritySelect()}<p className="field-help">This changes the wire still in stock. Wire already sent keeps its purity.</p></>}
         {op==='issue'&&select('Rolling mill','mill_id',data.mills.filter(item=>item.active))}
-        {['issue','return_sarya','send_wire'].includes(op)&&text('Vehicle number','reference','e.g. TRK-042')}
+        {['issue','return_sarya','send_wire','sell_wire'].includes(op)&&text('Vehicle number','reference','e.g. TRK-042')}
         {['unload','finalize','return_sarya','correct_slip'].includes(op)&&<div className="two-fields">
           {op!=='finalize'?numeric('Gross weight','gross'):null}{!preTare&&numeric(op==='unload'?'Tare (optional)':'Tare weight','tare')}
         </div>}
@@ -316,9 +360,9 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
         {remaining!==null&&Number.isFinite(remaining)&&<div className="form-hint"><span>{remaining<0?'More than the Danda at the mill, by':remaining===0?'Nothing left at the mill. This closes the batch.':'Still at the mill after this return'}</span>
           {remaining!==0&&<strong data-tone={remaining<0?'red':'blue'}>{displayKg(Math.abs(remaining))} kg</strong>}
           {remaining>0&&<button type="button" className="text-button" onClick={()=>change('rolling_loss',String(unaccounted))}>Last return: record the rest as wastage</button>}</div>}
-        {op==='draw'&&<>{numeric('Wire No. 8 produced','net')}
+        {op==='draw'&&<>{puritySelect()}{numeric('Wire No. 8 produced','net')}
           {!!picked.length&&form.net&&Number.isFinite(Number(form.net))&&<div className="form-hint">Drawing loss <strong data-tone={kgTone('red',grams(input-Number(form.net)))}>{displayKg(grams(input-Number(form.net)))} kg</strong></div>}</>}
-        {(editing||fixing)&&<label className="field"><span>Reason for correction</span><textarea value={form.reason??''} onChange={e=>change('reason',e.target.value)} maxLength={1000}/></label>}
+        {(editing||fixing||changing||grading)&&<label className="field"><span>Reason for {changing||grading?'change':'correction'}</span><textarea value={form.reason??''} onChange={e=>change('reason',e.target.value)} maxLength={1000}/></label>}
         {master&&<>{text('Name','name')}
           {master.table==='scrap_types'&&<>{text('Default melting loss (%)','loss_pct','0.000')}
             <label className="field"><span>Description</span><textarea value={form.description} onChange={e=>change('description',e.target.value)} maxLength={1000}/></label></>}
@@ -331,7 +375,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
           {newAccount&&openingFields('opening_kg',newAccount==='mill_danda'?'Opening Danda at the mill (optional)':'Opening balance (optional)')}
           <label className="checkbox"><input type="checkbox" checked={active} onChange={e=>setActive(e.target.checked)}/> Active</label>
         </>}
-        {!master&&op!=='finalize'&&<>
+        {!master&&!changing&&!grading&&op!=='finalize'&&<>
           {op!=='opening'&&!fixing&&text('Date and time (Karachi)','occurred_at','','datetime-local')}
           <label className="field"><span>Notes (optional)</span><textarea value={form.notes} onChange={e=>change('notes',e.target.value)} maxLength={1000}/></label>
         </>}

@@ -13,7 +13,7 @@ const tables = new Set(['staff','suppliers','scrap_types','mills','documents','l
 export const connectDemo = () => opening ??= openDemo();
 
 async function openDemo(): Promise<Backend> {
-  const db = new PGlite('idb://scrap-mazdoori-demo-v6', { extensions: { pgcrypto } });
+  const db = new PGlite('idb://scrap-mazdoori-demo-v7', { extensions: { pgcrypto } });
   const schema = await db.query("select to_regclass('public.documents') as installed");
   if (!schema.rows[0] || !(schema.rows[0] as { installed: string }).installed) {
     await db.transaction(async tx=>{
@@ -86,6 +86,8 @@ async function openDemo(): Promise<Backend> {
         if (name === 'operation_report') return secured<T>(async tx =>
           (await tx.query('select public.operation_report($1,$2,$3,$4,$5,$6) as result',
             [args.p_kind,args.p_from,args.p_through,args.p_account,args.p_mill,args.p_batch])).rows[0].result);
+        if (name === 'wire_report') return secured<T>(async tx =>
+          (await tx.query('select public.wire_report($1,$2,$3,$4) as result',[args.p_kind,args.p_from,args.p_through,args.p_buyer])).rows[0].result);
         if (name === 'ledger_report') return secured<T>(async tx =>
           (await tx.query('select public.ledger_report($1,$2,$3,$4) as result',[args.p_kind,args.p_id,args.p_from,args.p_through])).rows[0].result);
         if (name === 'search_documents') return secured<T>(async tx =>

@@ -11,6 +11,7 @@ export const work = {
   return_sarya: {kind:'batch',account:'mill_danda',tone:'blue',label:'Batches with outstanding Danda'},
   draw: {kind:'sarya',account:'godown_sarya',tone:'green',label:'Sarya lots available to draw'},
   send_wire: {kind:'draw',account:'finished_wire',tone:'green',label:'Wire drawings ready to send'},
+  sell_wire: {kind:'order',status:['open','partly_sent'],tone:'blue',label:'POs with wire left to send'},
 } as const;
 export const visibleWork = ()=>Object.entries(work);
 
@@ -37,7 +38,7 @@ export async function getQueues(api: Backend) {
         if (doc?.kind===spec.kind||doc?.kind==='opening') items.push({doc,total});
       }
     } else {
-      const rows = await api.list<Doc>('documents',{filters:[{column:'kind',value:spec.kind},{column:'status',value:spec.status}],
+      const rows = await api.list<Doc>('documents',{filters:[{column:'kind',value:spec.kind},{column:'status',operator:'in',value:[spec.status].flat()}],
         order:'created_at',descending:true,all:true});
       items.push(...rows.map(doc=>({doc})));
     }

@@ -314,3 +314,6 @@ html[data-locked] body{padding-right:var(--scrollbar,0)}
 }
 
 .opening-link { margin-inline-start:12px; }
+
+.order-progress { height:10px; margin:14px 0 4px; border-radius:99px; background:var(--well,#dcdcdc); box-shadow:inset 2px 2px 4px rgb(0 0 0 / .14),inset -2px -2px 4px rgb(255 255 255 / .8); overflow:hidden; }
+.order-progress i { display:block; height:100%; border-radius:inherit; background:#1d55c0; }

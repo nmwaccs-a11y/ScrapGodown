@@ -7,7 +7,7 @@ export type ColumnTone=Tone|'signed'|undefined;
 
 const statusTones:Record<string,Tone>={
   pre_tare:'red',melted_no_danda:'red',melting:'blue',sent_to_mill:'blue',partial_return:'blue',
-  final:'green',danda_ready:'green',weighed:'green',returned:'green',finished:'green',sent:'blue',active:'green',
+  final:'green',danda_ready:'green',weighed:'green',returned:'green',finished:'green',sent:'blue',partly_sent:'blue',completed:'green',active:'green',
 };
 export const statusTone=(status:string):Tone|undefined=>statusTones[status];
 

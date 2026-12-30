@@ -5,9 +5,11 @@ import { cellTone, kgTone } from './tone.ts';
 import type { Tone } from './tone';
 import type { ReportView } from './operation-report';
 
-type Color=[number,number,number];
+export type Color=[number,number,number];
 /** Text the standard PDF fonts can print. Anything else, such as an Urdu name, is drawn by the browser. */
-const printable=(line:string)=>/^[\x20-\x7e\xa0-\xff\n]*$/.test(line)||typeof document==='undefined';
+export const printable=(line:string)=>/^[\x20-\x7e\xa0-\xff\n]*$/.test(line)||typeof document==='undefined';
+/** Standard PDF fonts support Western text. Normalize punctuation commonly copied into names. */
+export const clean=(line:string)=>line.replace(/[—–]/g,'-').replaceAll('·',' | ').replace(/[‘’]/g,"'").replace(/[“”]/g,'"');
 const sharpness=4;
 function brush(size:number,bold:boolean,color:Color) {
   const canvas=document.createElement('canvas');
@@ -19,7 +21,7 @@ function brush(size:number,bold:boolean,color:Color) {
   style();
   return {canvas,context,style,width:(line:string)=>context.measureText(line).width/sharpness};
 }
-function wrapDrawn(line:string,available:number,size:number,bold:boolean) {
+export function wrapDrawn(line:string,available:number,size:number,bold:boolean) {
   const {width}=brush(size,bold,[0,0,0]);
   return line.split('\n').flatMap(part=>{
     const lines:string[]=[];
@@ -31,7 +33,7 @@ function wrapDrawn(line:string,available:number,size:number,bold:boolean) {
   });
 }
 /** Draws one line whose vertical middle is at `middle`, narrowed only if a single word is too long. */
-function drawLine(pdf:jsPDF,line:string,x:number,middle:number,available:number,size:number,bold:boolean,color:Color) {
+export function drawLine(pdf:jsPDF,line:string,x:number,middle:number,available:number,size:number,bold:boolean,color:Color) {
   const {canvas,context,style,width}=brush(size,bold,color);
   const wide=width(line);
   if(!wide)return;
@@ -51,8 +53,6 @@ export function ledgerPdf(report:ReportView) {
   const dark:[number,number,number]=[20,20,20];
   const muted:[number,number,number]=[78,78,78];
   const tones:Record<Tone,[number,number,number]>={blue:[29,85,192],green:[23,105,58],red:[179,38,30]};
-  // Standard PDF fonts support Western text. Normalize punctuation commonly copied into account names.
-  const clean=(line:string)=>line.replace(/[—–]/g,'-').replaceAll('·',' | ').replace(/[‘’]/g,"'").replace(/[“”]/g,'"');
   const name=clean(report.name);
   const wrapName=(size:number,bold:boolean):string[]=>{
     pdf.setFont('helvetica',bold?'bold':'normal').setFontSize(size);

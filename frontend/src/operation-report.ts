@@ -1,4 +1,4 @@
-import { accountNames, displayKg, kindNames, pkStamp, statusNames } from './model.ts';
+import { accountNames, displayKg, kindNames, pkStamp, purityName, statusNames } from './model.ts';
 import type { Account, Kind } from './model';
 import { reportNote, reportTable, reportTitles, reportTotals } from './ledger-report.ts';
 import type { LedgerReport } from './ledger-report';
@@ -7,19 +7,24 @@ import type { ColumnTone, Tone } from './tone';
 
 export const operationTitles = {
   production:'Production', slips:'Scrap register', godown:'Godown stock', untared:'Untared loads',
-  movements:'Mill movements', losses:'Stage losses', reconcile:'Reconciliation',
+  movements:'Mill movements', losses:'Stage losses', orders:'Wire POs', sent:'Wire sent', reconcile:'Reconciliation',
 };
 export type OperationKind=keyof typeof operationTitles;
+/** These come from the wire report and can be limited to one buyer. */
+export const isWireReport=(kind:string)=>kind==='orders'||kind==='sent';
 export const stockAccounts:Account[]=['scrap','furnace_scrap','godown_danda','godown_sarya','finished_wire'];
 export const lossAccounts:Account[]=['melting_loss','rolling_loss','drawing_loss'];
 type BaseRow={id:string;at:string;number:string};
 type SlipRow=BaseRow & {supplier:string;scrap_type:string;status:string;gross:number;tare:number|null;net:number|null};
 type MovementRow=BaseRow & {seq:number;lot:string;lot_id:string;entry:string;account:Account;mill:string|null;kg:number;running_kg:number;batch_kg:number};
 type ProductionRow=BaseRow & {source:string;kind:Kind;mill:string|null;input:number|null;output:number;loss:number|null};
+type OrderRow=BaseRow & {status:string;buyer:string;buyer_ref:string|null;purity:string;ordered:number;sent:number;remaining:number};
+type SentRow=BaseRow & {kind:'wire'|'sale';buyer:string;order_number:string|null;purity:string|null;vehicle:string;kg:number};
 type BalanceRow={account:Account;opening:number;added:number;removed:number;closing:number};
 export type OperationReport={from:string|null;through:string;summary:Record<string,number>} & (
   {kind:'production';rows:ProductionRow[]} | {kind:'slips'|'untared';rows:SlipRow[]} |
-  {kind:'movements'|'godown'|'losses';rows:MovementRow[]} | {kind:'reconcile';rows:BalanceRow[]}
+  {kind:'movements'|'godown'|'losses';rows:MovementRow[]} | {kind:'reconcile';rows:BalanceRow[]} |
+  {kind:'orders';rows:OrderRow[]} | {kind:'sent';rows:SentRow[]}
 );
 export type ReportView={
   title:string;name:string;from:string|null;through:string;note:string;
@@ -37,7 +42,7 @@ export function accountView(report:LedgerReport):ReportView {
 
 const cardTones:Record<string,Tone>={
   sent:'blue',gross:'blue',pending:'red',tare:'red',net:'green',intake:'green',wire:'green',melting:'red',rolling:'red',drawing:'red',difference:'red',
-  melted:'blue',produced:'green',dispatched:'blue',received:'green',drawn:'green',danda:'blue',sarya:'green',wastage:'red',
+  melted:'blue',produced:'green',dispatched:'blue',received:'green',drawn:'green',danda:'blue',total:'blue',remaining:'blue',sarya:'green',wastage:'red',
 };
 const documentCell=(row:BaseRow)=>[row.number,pkStamp(row.at)];
 /** Splits a signed change into its In and Out columns. */
@@ -68,6 +73,22 @@ export function operationView(report:OperationReport,selection=''):ReportView {
         table:{headings:['Document / date','Stage','Source / mill','Input','Output / sent','Loss'],numericStart:3,tones:[,,,,,'red'],
           widths:[155,140,171,100,100,100],rows:report.rows.map(row=>({id:row.id,cells:[
             documentCell(row),[kindNames[row.kind]],row.mill?[row.source,row.mill]:[row.source],...weights(row.input,row.output,row.loss),
+          ]}))}};
+    case 'orders':
+      return {...base,note:'POs by PO date with their current status. Sent includes wire that left up to the end date. A closed PO has nothing left to send.',
+        cards:cards({ordered:'Ordered',sent:'Sent on POs',remaining:'Left to send'}),
+        table:{headings:['PO / date','Buyer','Purity','Status','Ordered','Sent','Left'],numericStart:4,tones:[,,,,,'green','blue'],
+          widths:[140,176,70,110,90,90,90],rows:report.rows.map(row=>({id:row.id,cells:[
+            documentCell(row),row.buyer_ref?[row.buyer,'Their PO: '+row.buyer_ref]:[row.buyer],[purityName(row.purity)],
+            Number(row.sent)>Number(row.ordered)?[statusNames[row.status],'Extra '+displayKg(row.sent-row.ordered)+' kg']:[statusNames[row.status]],
+            ...weights(row.ordered,row.sent,row.remaining),
+          ]}))}};
+    case 'sent':
+      return {...base,note:'All Wire No. 8 that left. Only wire sent against scrap counts in the material balance of a supplier or party.',
+        cards:cards({total:'Total wire sent',scrap:'Against scrap',direct:'On POs',pass:'Pass',special:'Special',fail:'Fail'}),
+        table:{headings:['Document / date','Sent to','Sent as','Purity','Vehicle','Weight'],numericStart:5,tones:[,,,,,'blue'],
+          widths:[145,190,136,75,110,110],rows:report.rows.map(row=>({id:row.id,cells:[
+            documentCell(row),[row.buyer],row.kind==='sale'?['On PO',row.order_number??'']:['Against scrap'],[purityName(row.purity)],[row.vehicle],[displayKg(row.kg)],
           ]}))}};
     case 'reconcile':
       return {...base,difference:s.difference,
