@@ -35,11 +35,23 @@ Both roles can download and print every report as a landscape A4 PDF. Exports in
 
 Reports use the operation time, even when a record is saved later. Slip finalizations and corrections update the net weight on the unloading date. Audit history retains the original posting times. New handoffs cannot predate their source operations.
 
+## Opening balances
+
+An Admin enters what existed before the app was used in **Master data & users**. A new supplier, other party or mill can be saved with its opening balance. The **Opening balances** tab holds them all and also takes Godown stock.
+
+| Opening balance for | Effect |
+| --- | --- |
+| Supplier or other party | Starts their ledger. Choose whether wire is still owed to them or extra wire was already sent. It changes no stock. One per account. |
+| Mill | Danda already at the mill. Sarya returns against it like any dispatched batch. |
+| Scrap, furnace, Danda, Sarya or Wire No. 8 | Stock that the next step can use. |
+
+An opening applies from the start of its date. An account's opening cannot be later than its first record. Reports show openings as opening balance or opening stock, never as scrap received, Danda sent or production. An Admin can correct an opening with a reason, or enter 0 to remove it. Opening stock is fixed once a later step uses it.
+
 ## Access and process
 
 | Role | Permissions |
 | --- | --- |
-| Admin | Run the full workflow and manage user access, master creation, scrap types, and wastage percentages |
+| Admin | Run the full workflow and manage opening balances, user access, master creation, scrap types, and wastage percentages |
 | Scrap Unloader | Run the full workflow, correct slips still in the Godown, export ledgers, and edit names and active status for existing suppliers, other parties, and mills |
 
 Scrap moves from **Untared** to **Tared in Godown**, **Sent to Melting**, and **Melted**. A furnace charge snapshots loss rates and moves net scrap to the furnace. Weighing records the actual Danda and loss. Dispatch moves the weighed Danda into the selected mill's custody. Each direct return reduces the dispatched batch by its measured Sarya plus explicitly recorded rolling loss. Drawing uses available Sarya and adds finished wire to stock. **Send Wire No. 8** records wire leaving for a supplier, an other party or both, taking the oldest wire first.

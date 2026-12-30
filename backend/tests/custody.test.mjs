@@ -448,3 +448,137 @@ test('sent wire leaves the oldest stock and settles the ledger of whoever receiv
   assert.deepEqual(await found(`p_kind=>'wire',p_supplier=>'${otherSupplier}'`),[second.id]);
   assert.deepEqual(await found(`p_kind=>'wire',p_type=>'${clean}'`),[]);
 });
+
+test('opening balances start account ledgers without counting as scrap or wire',async()=>{
+  const at='2022-01-01T00:00:00Z',day='2022-01-01';
+  const make=(table,name,extra={})=>operate('admin','master',{table,name,active:true,...extra});
+  const report=async(kind,id,from=day,through=day)=>(await readAs('unloader','select public.ledger_report($1,$2,$3,$4) report',[kind,id,from,through]))[0].report;
+  // An account can be created with its opening in one save.
+  const key=crypto.randomUUID(),body={table:'suppliers',name:'Opening supplier',active:true,occurred_at:at,opening_kg:'250.5'};
+  const owner=await command(db,'admin','master',body,key);
+  assert.deepEqual(await command(db,'admin','master',body,key),owner);
+  const docs=await readAs('unloader',"select * from public.documents where kind='opening' and supplier_id=$1",[owner.id]);
+  assert.equal(docs.length,1);
+  assert.match(docs[0].number,/^OPN-\d{4}-0001$/);
+  assert.equal((await execute('select count(*)::int n from public.movements where document_id=$1',[docs[0].id])).rows[0].n,0);
+  assert.deepEqual((await report('supplier',owner.id)).summary,{opening:250.5,received:0,sent:0,pending:0,closing:250.5});
+  assert.deepEqual((await report('supplier',owner.id)).rows.map(r=>[r.kind,r.opened,r.received,r.sent,r.balance]),[['opening',250.5,null,null,250.5]]);
+  assert.equal((await report('supplier',owner.id,'2021-01-01','2021-12-31')).summary.closing,0);
+
+  const open=(extra,role='admin')=>operate(role,'opening',{occurred_at:at,kg:'10',...extra});
+  await assert.rejects(open({account:'supplier',supplier_id:owner.id}),/already has an opening balance/);
+  await assert.rejects(open({account:'supplier',supplier_id:supplier},'unloader'),/Only Admin/);
+  await assert.rejects(open({account:'supplier'}),/Choose a supplier/);
+  await assert.rejects(open({account:'melting_loss'}),/Choose what the opening/);
+  await assert.rejects(open({}),/Choose what the opening/);
+  await assert.rejects(open({account:'scrap'}),/Choose a scrap type/);
+  await assert.rejects(open({account:'godown_sarya',kg:'0'}),/greater than zero/);
+  await assert.rejects(open({account:'godown_sarya',advance:true}),/below zero/);
+  await assert.rejects(make('scrap_types','Opening type',{loss_pct:'1',opening_kg:'1'}),/its own form/);
+  await assert.rejects(make('suppliers','Opening supplier',{source_id:owner.id,opening_kg:'1'}),/its own form/);
+  await assert.rejects(make('suppliers','Bad opening',{opening_kg:'x'}),/three decimal/);
+  assert.equal((await execute("select count(*)::int n from public.suppliers where name='Bad opening'")).rows[0].n,0);
+  // An opening after the first record would count that record twice.
+  await assert.rejects(open({account:'supplier',supplier_id:supplier,occurred_at:'2026-06-01T00:00:00Z'}),/has a record on 01 Jun 2023/);
+
+  await unload({supplier_id:owner.id,occurred_at:'2022-01-01T05:00:00Z',gross:'100'});
+  const fix=(source_id,extra,role='admin')=>operate(role,'correct_opening',{source_id,reason:'Recounted stock',...extra});
+  await assert.rejects(fix(docs[0].id,{kg:'5'},'unloader'),/Only Admin/);
+  await assert.rejects(fix(docs[0].id,{kg:'5',reason:'x'}),/reason/);
+  await assert.rejects(fix(docs[0].id,{kg:'5',occurred_at:'2022-01-02T00:00:00Z'}),/that day or earlier/);
+  await assert.rejects(fix(chain.first.id,{kg:'5'}),/Choose an opening balance/);
+  // They already hold more wire than their scrap covers.
+  await fix(docs[0].id,{kg:'40',advance:true});
+  assert.deepEqual((await report('supplier',owner.id)).summary,{opening:-40,received:100,sent:0,pending:0,closing:60});
+  assert.deepEqual((await report('supplier',owner.id)).rows.map(r=>r.balance),[-40,60]);
+  const [event]=await readAs('admin',"select details from public.audit where target_id=$1 and action='correct_opening'",[docs[0].id]);
+  assert.deepEqual([event.details.before.values.kg,event.details.after.values.kg,event.details.reason],[250.5,-40,'Recounted stock']);
+  await fix(docs[0].id,{kg:'0'});
+  assert.equal((await load(docs[0].id)).status,'removed');
+  assert.deepEqual((await report('supplier',owner.id)).rows.map(r=>r.kind),['slip']);
+  await fix(docs[0].id,{kg:'7'});
+  assert.equal((await report('supplier',owner.id)).summary.closing,107);
+
+  const party=await make('parties','Opening party',{occurred_at:at,opening_kg:'30',advance:true});
+  assert.equal((await report('party',party.id)).summary.closing,-30);
+  const found=await readAs('unloader',"select number from public.search_documents(p_kind=>'opening',p_supplier=>$1)",[owner.id]);
+  assert.equal(found.length,1);
+});
+
+test('opening stock runs through every step and stays out of production and intake',async()=>{
+  const day='2021-03-01',at=h=>day+'T'+h+':00:00Z';
+  const open=(account,kg,extra={})=>operate('admin','opening',{occurred_at:at('00'),account,kg,...extra});
+  const run=(op,h,body)=>operate('unloader',op,{occurred_at:at(h),...body});
+  const [before]=await readAs('admin','select * from public.production_totals');
+  const holder=await operate('admin','master',{table:'mills',name:'Opening mill',active:true,rolling_wastage_pct:'2',occurred_at:at('00'),opening_kg:'50'});
+  const [held]=await readAs('admin',"select * from public.documents where kind='opening' and mill_id=$1",[holder.id]);
+  assert.deepEqual([held.status,held.data.expected_rolling_loss],['sent_to_mill',1]);
+  const scrap=await open('scrap','100',{scrap_type_id:clean}),furnace=await open('furnace_scrap','60',{scrap_type_id:mixed});
+  const danda=await open('godown_danda','40'),sarya=await open('godown_sarya','20'),wire=await open('finished_wire','10');
+  assert.deepEqual([scrap.status,furnace.status,danda.status,sarya.status,wire.status],['final','melting','danda_ready','returned','finished']);
+  const report=async(kind,...rest)=>operationReport(kind,day,day,...rest);
+  assert.deepEqual((await report('godown')).summary,{scrap:100,furnace_scrap:60,godown_danda:40,godown_sarya:20,finished_wire:10});
+  const start=(await report('reconcile')).summary;
+  assert.deepEqual([start.opening,start.intake,start.wire,start.closing,start.difference],[280,0,0,280,0]);
+  assert.deepEqual((await readAs('admin','select * from public.production_totals'))[0],before);
+
+  // A wrong count can be fixed until the stock is used, and only through its own form.
+  const fix=(source_id,kg)=>operate('admin','correct_opening',{source_id,kg,reason:'Recounted stock'});
+  await assert.rejects(operate('admin','correct_slip',edit(scrap.id,'1')),/Only a slip/);
+  await fix(furnace.id,'70');
+  assert.deepEqual((await load(furnace.id)).data.input_kg,70);
+  await fix(wire.id,'0');
+  assert.equal(await weight('finished_wire',wire.id),0);
+  await fix(wire.id,'10');
+
+  await assert.rejects(run('charge','01',{slip_ids:[furnace.id]}),/unavailable/);
+  await assert.rejects(operate('unloader','charge',{occurred_at:'2021-02-28T23:00:00Z',slip_ids:[scrap.id]}),/cannot be before OPN/);
+  const slip=await unload({occurred_at:at('00'),gross:'10'});
+  const batch=await run('charge','01',{slip_ids:[scrap.id,slip.id]});
+  assert.equal(Number((await load(batch.id)).data.expected_loss),3.3);
+  await assert.rejects(fix(scrap.id,'1'),/already used/);
+  await assert.rejects(run('weigh','02',{source_id:scrap.id,actual_danda:'1'}),/unavailable/);
+  await run('weigh','02',{source_id:batch.id,actual_danda:'105'});
+  assert.equal((await load(scrap.id)).status,'melted');
+  await run('weigh','02',{source_id:furnace.id,actual_danda:'65'});
+  await assert.rejects(run('issue','01',{source_ids:[furnace.id],mill_id:holder.id,reference:'T'}),/cannot be before DND/);
+  const sent=await run('issue','03',{source_ids:[batch.id,furnace.id,danda.id],mill_id:holder.id,reference:'T'});
+  assert.equal(Number((await load(sent.id)).data.kg),210);
+
+  const ret=(source_id,gross,rolling_loss,h='04')=>run('return_sarya',h,{source_id,gross,tare:'0',rolling_loss,reference:'R'});
+  await assert.rejects(ret(held.id,'51','0'),/exceed outstanding/);
+  await assert.rejects(operate('unloader','return_sarya',{occurred_at:'2021-02-28T00:00:00Z',source_id:held.id,gross:'1',tare:'0',reference:'R'}),/before dispatch/);
+  const part=await ret(held.id,'30','0');
+  assert.equal((await load(held.id)).status,'partial_return');
+  await assert.rejects(fix(held.id,'60'),/already used/);
+  await ret(held.id,'19','1');
+  assert.equal((await load(held.id)).status,'returned');
+  await ret(danda.id,'39','1');
+  assert.equal((await load(sent.id)).status,'partial_return');
+  await ret(batch.id,'105','0');await ret(furnace.id,'65','0');
+  assert.equal((await load(sent.id)).status,'returned');
+  const [{report:mills}]=await readAs('unloader',"select public.ledger_report('mill',$1,$2,$2) report",[holder.id,day]);
+  assert.deepEqual(mills.summary,{opening:50,danda:210,sarya:258,wastage:2,closing:0});
+  assert.deepEqual(mills.rows.slice(0,3).map(r=>[r.kind,r.opened,r.danda,r.balance]),[['opening',50,0,50],['issue',0,210,260],['sarya',0,0,230]]);
+  assert.equal(mills.rows[2].batches,held.number);
+  assert.deepEqual((await report('movements',null,holder.id)).summary,mills.summary);
+
+  const drawn=await run('draw','05',{lots:[{id:sarya.id,kg:'20'},{id:part.id,kg:'30'}],net:'48'});
+  assert.equal((await load(sarya.id)).status,'used');
+  assert.equal((await load(drawn.id)).mill_id,holder.id);
+  const out=await run('send_wire','06',{supplier_id:supplier,kg:'15',reference:'W'});
+  assert.deepEqual((await load(out.id)).data.items.map(i=>[i.id,Number(i.kg)]),[[wire.id,10],[drawn.id,5]]);
+  await assert.rejects(fix(wire.id,'20'),/already used/);
+
+  const made=(await report('production')).summary;
+  assert.deepEqual(made,{melted:180,produced:170,dispatched:210,received:258,drawn:48});
+  const end=(await report('reconcile')).summary;
+  assert.deepEqual([end.opening,end.intake,end.wire,end.sent,end.difference],[290,10,48,15,0]);
+  assert.deepEqual((await readAs('admin','select difference_kg::float d,opening_kg::float o from public.reconciliation'))[0],{d:0,o:280});
+  const [after]=await readAs('admin','select * from public.production_totals');
+  assert.deepEqual(Object.keys(before).map(k=>Number(after[k])-Number(before[k])),[180,170,210,258,48]);
+  const byType=await readAs('unloader',"select id from public.search_documents(p_kind=>'batch',p_type=>$1,p_from=>$2,p_until=>$3)",[clean,at('00'),at('23')]);
+  assert.deepEqual(byType.map(r=>r.id),[batch.id]);
+  const weighed=await readAs('unloader',"select id from public.search_documents(p_kind=>'weigh',p_mill=>$1)",[holder.id]);
+  assert.equal(weighed.length,2);
+});

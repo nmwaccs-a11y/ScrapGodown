@@ -1,10 +1,12 @@
-import { ChevronLeft, ChevronRight, ClipboardList, FileText, Flame, Truck, Factory, Boxes, Gauge } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ClipboardList, Scale, FileText, Flame, Truck, Factory, Boxes, Gauge } from 'lucide-react';
 import { Status, primaryKg } from './detail';
-import { displayKg, kindNames, pkStamp, pkTime } from './model';
-import type { Doc } from './model';
+import { displayKg, kindNames, openingNames, pkStamp, pkTime } from './model';
+import type { Doc, OpeningAccount } from './model';
 import { useWell } from './ui-presence';
 
-const icons = { slip:FileText, batch:Flame, weigh:Gauge, issue:Truck, sarya:Boxes, draw:Factory, wire:Truck };
+const icons = { slip:FileText, batch:Flame, weigh:Gauge, issue:Truck, sarya:Boxes, draw:Factory, wire:Truck, opening:Scale };
+const about = ({kind,data}:Doc) => kind==='opening' ? [openingNames[data.account as OpeningAccount],data.supplier??data.party??data.mill_name??data.scrap_type].filter(Boolean).join(' · ') :
+  String(data.supplier??data.source_number??'');
 
 export function Records({rows,loading,onOpen,compact=false}: {
   rows:Doc[];loading:boolean;onOpen:(id:string)=>void;compact?:boolean;
@@ -15,7 +17,7 @@ export function Records({rows,loading,onOpen,compact=false}: {
       const Icon=icons[doc.kind];
       return <tr key={doc.id} className="record-row"><td><button className="doc-button" aria-label={'Open '+doc.number} onClick={()=>onOpen(doc.id)}><span className={'doc-icon kind-'+doc.kind}><Icon size={16} aria-hidden="true"/></span>
         <span><strong>{doc.number}</strong>{!compact&&<small>{doc.actor_name}</small>}</span><ChevronRight className="doc-open-chevron" size={14} aria-hidden="true"/></button></td>
-        <td data-label="Stage">{kindNames[doc.kind]}{!compact&&(doc.data.supplier||doc.data.source_number)?<small>{String(doc.data.supplier??doc.data.source_number)}</small>:null}</td>
+        <td data-label="Stage">{kindNames[doc.kind]}{!compact&&about(doc)?<small>{about(doc)}</small>:null}</td>
         <td data-label="Weight (kg)" className="number numeric-cell">{displayKg(primaryKg(doc))}</td><td data-label="Physical status"><Status status={doc.status}/></td>
         <td data-label="Recorded">{compact?pkTime(doc.occurred_at):pkStamp(doc.occurred_at)}</td></tr>;
     })}</tbody></table>

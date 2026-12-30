@@ -5,8 +5,8 @@ import { useFocusSurface } from './ui-focus';
 import { kgTone, statusTone } from './tone';
 import type { ColumnTone, Tone } from './tone';
 import { SlipPaper, slipPng, slipState, slipText } from './slip';
-import { displayKg, errorMessage, kindNames, pkStamp, statusNames } from './model';
-import type { Backend, Doc, Link, Version } from './model';
+import { displayKg, errorMessage, kindNames, openingNames, pkStamp, statusNames } from './model';
+import type { Backend, Doc, Kind, Link, OpeningAccount, Version } from './model';
 
 const verifyTone = (text:string):Tone|undefined => /^(Signature verified|Valid)/.test(text) ? 'green' : /^(Invalid|The QR)/.test(text) ? 'red' : undefined;
 
@@ -14,7 +14,7 @@ export function Status({ status }: { status: string }) {
   const shape = status==='pre_tare' ? 'pending' : status==='melted_no_danda' ? 'lost' :
     ['melting','sent_to_mill','partial_return','sent'].includes(status) ? 'in-transit' :
     ['finished','returned','active','final','danda_ready','weighed'].includes(status) ? 'ready' :
-    status==='inactive' ? 'inactive' : 'neutral';
+    ['inactive','removed'].includes(status) ? 'inactive' : 'neutral';
   return <span className={'status ' + shape} data-tone={statusTone(status)}><i aria-hidden="true"/>{statusNames[status] ?? status.replaceAll('_',' ')}</span>;
 }
 
@@ -28,7 +28,10 @@ const labels: Record<string, string> = {
   gross:'Gross weight',tare:'Tare weight',net:'Net weight',kg:'Weight',input_kg:'Input weight',actual_danda:'Actual Danda',
   expected_danda:'Expected Danda',actual_loss:'Actual melting loss',expected_loss:'Expected melting loss',yield_variance:'Yield variance',
   rolling_loss:'Actual rolling wastage',expected_rolling_loss:'Expected rolling wastage',rolling_wastage_pct:'Expected rolling wastage (%)',drawing_loss:'Drawing loss',scrap_type:'Scrap type',source_number:'Source document',reference:'Vehicle number',mill_name:'Mill',supplier:'Supplier',party:'Other party',
+  account:'Opening balance for',loss_pct:'Expected melting loss (%)',
 };
+// Opening stock takes the next step of the document that normally holds it.
+const openingKinds:Partial<Record<OpeningAccount,Kind>> = {scrap:'slip',furnace_scrap:'batch',godown_danda:'batch',mill_danda:'batch',godown_sarya:'sarya'};
 export type SlipScan = { version:number; seal:string; details:string|null };
 // Slips printed before the QR held plain text carry a link with these details.
 function encodedDetails(version:Version) {
@@ -43,14 +46,14 @@ function encodedDetails(version:Version) {
   const bytes=new TextEncoder().encode(JSON.stringify(fields));
   return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 }
-export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, closing=false, swapped=false }:
-  { api: Backend; doc: Doc; closing?: boolean; swapped?: boolean; onClose: () => void; onOpen: (id: string) => void;
+export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, admin=false, closing=false, swapped=false }:
+  { api: Backend; doc: Doc; admin?: boolean; closing?: boolean; swapped?: boolean; onClose: () => void; onOpen: (id: string) => void;
     onAction: (operation:string) => void; scan?: SlipScan }) {
   const dialogFocus=useFocusSurface<HTMLElement>(!closing,onClose);
   const [versions,setVersions] = useState<Version[]>([]);
   const [selection,setSelection] = useState(scan?.version);
   const [sources,setSources] = useState<Doc[]>([]);
-  const [children,setChildren] = useState<Doc[]>([]);
+  const [children,setChildren] = useState<Doc[]>();
   const [qr,setQr] = useState('');
   const [verification,setVerification] = useState('');
   const [error,setError] = useState('');
@@ -120,11 +123,15 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
     }
   }
   const canCorrect=doc.kind==='slip'&&['pre_tare','final'].includes(doc.status);
-  const action=doc.kind==='slip'&&doc.status==='pre_tare'?'finalize':
-    doc.kind==='batch'&&doc.status==='melting'?'weigh':
-    doc.kind==='batch'&&doc.status==='danda_ready'?'issue':
-    doc.kind==='batch'&&['sent_to_mill','partial_return'].includes(doc.status)?'return_sarya':
-    doc.kind==='sarya'&&doc.status==='returned'&&Number(doc.data.net)>0?'draw':null;
+  const openingFor=doc.kind==='opening'?doc.data.account as OpeningAccount:undefined;
+  const kind=openingFor?openingKinds[openingFor]:doc.kind;
+  // Opening stock can be corrected until a later step uses it.
+  const canCorrectOpening=admin&&openingFor&&(['supplier','party'].includes(openingFor)||children?.length===0);
+  const action=kind==='slip'&&doc.status==='pre_tare'?'finalize':
+    kind==='batch'&&doc.status==='melting'?'weigh':
+    kind==='batch'&&doc.status==='danda_ready'?'issue':
+    kind==='batch'&&['sent_to_mill','partial_return'].includes(doc.status)?'return_sarya':
+    kind==='sarya'&&doc.status==='returned'&&Number(doc.data.net??doc.data.kg)>0?'draw':null;
   const actionName:Record<string,string>={finalize:'Finalize tare',weigh:'Weigh Danda',issue:'Dispatch Danda',
     return_sarya:'Record Sarya return',draw:'Draw Wire No. 8'};
   return <div className="overlay" data-closing={closing||undefined} data-swap={swapped||undefined} inert={closing} onClick={onClose}><section ref={dialogFocus} role="dialog" aria-modal="true" aria-labelledby="detail-title" tabIndex={-1}
@@ -145,11 +152,11 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
           <button className="button secondary" onClick={()=>void share()} disabled={!qr}><Share2 size={16}/> WhatsApp</button>
         </div>
         {image && <p className="notice">{image}</p>}
-      </> : doc.kind === 'slip' ? !error && <div className="slip-waiting" role="status"><span className="sr-only">Loading slip…</span></div> : <dl className="document-fields">{Object.entries(doc.data).filter(([key,value])=>key!=='items'&&key!=='photos'&&value!=null&&value!=='').map(([key,value])=>
-        <div key={key}><dt>{labels[key]??key.replaceAll('_',' ')}</dt><dd data-tone={kgTone(fieldTones[key],value)}>{weightFields.includes(key)?displayKg(value)+' kg':key==='rolling_wastage_pct'?displayKg(value)+'%':String(value)}</dd></div>)}</dl>}
+      </> : doc.kind === 'slip' ? !error && <div className="slip-waiting" role="status"><span className="sr-only">Loading slip…</span></div> : <dl className="document-fields">{Object.entries(doc.data).filter(([key,value])=>key!=='items'&&key!=='photos'&&!(openingFor&&key==='input_kg')&&value!=null&&value!=='').map(([key,value])=>
+        <div key={key}><dt>{labels[key]??key.replaceAll('_',' ')}</dt><dd data-tone={kgTone(fieldTones[key],value)}>{weightFields.includes(key)?displayKg(value)+' kg':key==='rolling_wastage_pct'||key==='loss_pct'?displayKg(value)+'%':key==='account'?openingNames[value as OpeningAccount]:String(value)}</dd></div>)}</dl>}
       {Array.isArray(doc.data.items) && <div className="trace"><h3>{doc.kind==='issue'?'Danda batches dispatched':doc.kind==='draw'?'Sarya lots used':doc.kind==='wire'?'Wire drawings sent':'Charged slips and loss snapshots'}</h3>{doc.data.items.map(item=>
         <button key={item.id} onClick={()=>onOpen(item.id)}><b>{item.number}</b><span>{displayKg(item.kg)} kg{item.loss_pct!=null&&' · '+displayKg(item.loss_pct)+'%'}</span><ExternalLink size={15}/></button>)}</div>}
-      {[['Source records',sources.filter(entry=>!Array.isArray(doc.data.items)||!doc.data.items.some(item=>item.id===entry.id))],['Downstream records',children]].map(([title, entries])=>Array.isArray(entries) && entries.length>0 &&
+      {[['Source records',sources.filter(entry=>!Array.isArray(doc.data.items)||!doc.data.items.some(item=>item.id===entry.id))],['Downstream records',children??[]]].map(([title, entries])=>Array.isArray(entries) && entries.length>0 &&
         <div className="trace" key={String(title)}><h3>{String(title)}</h3>{(entries as Doc[]).map(entry=>
           <button key={entry.id} onClick={()=>onOpen(entry.id)}><b>{entry.number}</b><span>{kindNames[entry.kind]}</span><ExternalLink size={15}/></button>)}</div>)}
       {Array.isArray(doc.data.photos) && doc.data.photos.length>0 && <div className="trace"><h3>Private evidence</h3>{doc.data.photos.map((path,index)=>
@@ -164,8 +171,9 @@ export function DocumentDetail({ api, doc, onClose, onOpen, onAction, scan, clos
         }}><b>Evidence photo {index+1}</b><ExternalLink size={15}/></button>)}</div>}
       {error && <div className="notice" role="alert">{error}</div>}
     </div>
-    {(action||canCorrect)&&<footer className="dialog-foot"><div>
+    {(action||canCorrect||canCorrectOpening)&&<footer className="dialog-foot"><div>
       {canCorrect&&<button className="button secondary" onClick={()=>onAction('correct_slip')}>Correct slip</button>}
+      {canCorrectOpening&&<button className="button secondary" onClick={()=>onAction('correct_opening')}>Correct opening balance</button>}
       {action&&<button className="button primary" onClick={()=>onAction(action)}>{actionName[action]}</button>}
     </div></footer>}
   </section></div>;

@@ -34,7 +34,7 @@ export async function getQueues(api: Backend) {
     if ('account' in spec) {
       for (const total of balances.filter(lot=>lot.account===spec.account as Account)) {
         const doc = records.get(total.lot_id);
-        if (doc?.kind===spec.kind) items.push({doc,total});
+        if (doc?.kind===spec.kind||doc?.kind==='opening') items.push({doc,total});
       }
     } else {
       const rows = await api.list<Doc>('documents',{filters:[{column:'kind',value:spec.kind},{column:'status',value:spec.status}],

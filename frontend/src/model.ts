@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export type Role = 'admin' | 'unloader';
-export type Kind = 'slip' | 'batch' | 'weigh' | 'issue' | 'sarya' | 'draw' | 'wire';
+export type Kind = 'slip' | 'batch' | 'weigh' | 'issue' | 'sarya' | 'draw' | 'wire' | 'opening';
 export type Account = 'scrap' | 'furnace_scrap' | 'melted_scrap' | 'godown_danda' | 'mill_danda' | 'godown_sarya' |
   'finished_wire' | 'melting_loss' | 'rolling_loss' | 'drawing_loss';
 export type Profile = { id: string; name: string; role: Role; active: boolean };
@@ -41,10 +41,17 @@ export const roleNames: Record<Role, string> = { admin:'Admin', unloader:'Scrap 
 export const kindStatuses: Record<Kind, string[]> = {
   slip:['pre_tare','final','melting','melted'],batch:['melting','danda_ready','melted_no_danda','sent_to_mill','partial_return','returned'],
   weigh:['weighed'],issue:['sent_to_mill','partial_return','returned'],sarya:['returned','used'],draw:['finished'],wire:['sent'],
+  opening:['recorded','final','melting','danda_ready','sent_to_mill','partial_return','returned','melted','used','finished','removed'],
 };
 export const kindNames: Record<Kind, string> = {
-  slip:'Scrap slip',batch:'Furnace batch',weigh:'Danda weighing',issue:'Danda dispatch',sarya:'Sarya return',draw:'Wire drawing',wire:'Wire dispatch',
+  slip:'Scrap slip',batch:'Furnace batch',weigh:'Danda weighing',issue:'Danda dispatch',sarya:'Sarya return',draw:'Wire drawing',wire:'Wire dispatch',opening:'Opening balance',
 };
+/** What an opening balance can be for. The first two are ledger balances, the rest are stock. */
+export const openingNames = {
+  supplier:'Supplier balance',party:'Other party balance',mill_danda:'Danda at a mill',scrap:'Scrap in the Godown',furnace_scrap:'Scrap in the furnace',
+  godown_danda:'Danda ready to dispatch',godown_sarya:'Sarya available to draw',finished_wire:'Wire No. 8 in stock',
+};
+export type OpeningAccount = keyof typeof openingNames;
 export const accountNames: Record<Account, string> = {
   scrap:'Tared scrap in Godown',furnace_scrap:'Scrap in furnace',melted_scrap:'Melted scrap to date',
   godown_danda:'Danda ready to dispatch',mill_danda:'Danda outstanding at mill',godown_sarya:'Sarya available to draw',
@@ -53,7 +60,7 @@ export const accountNames: Record<Account, string> = {
 export const statusNames: Record<string,string> = {
   pre_tare:'Untared',final:'Tared in Godown',melting:'Sent to Melting',melted:'Melted',danda_ready:'Danda Ready',
   melted_no_danda:'Melted · no Danda',weighed:'Weighed',sent_to_mill:'Sent to Mill',partial_return:'Partial Sarya return',
-  returned:'Returned',used:'Used',finished:'Finished',sent:'Sent',active:'Active',inactive:'Inactive',
+  returned:'Returned',used:'Used',finished:'Finished',sent:'Sent',recorded:'Recorded',removed:'Removed',active:'Active',inactive:'Inactive',
 };
 export const displayKg = (weight: unknown) => weight == null ? '—' :
   Number(weight).toLocaleString('en-GB', { minimumFractionDigits: 3, maximumFractionDigits: 3 });

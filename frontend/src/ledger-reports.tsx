@@ -40,9 +40,9 @@ function LedgerReports({api,data,revision,open,group}:Props & {group:Group}) {
   const accounts=group==='godown'?stockAccounts:group==='losses'?lossAccounts:[];
   const choices=data[kind==='mill'?'mills':kind==='supplier'?'suppliers':'parties'];
   const selected=entity||choices[0]?.id||'';
-  const batches=useFeed<Doc[]>([],()=>group==='movements'?api.list('documents',{filters:[
-    {column:'kind',value:'batch'},{column:'status',operator:'in',value:['sent_to_mill','partial_return','returned']},
-    ...(mill?[{column:'mill_id',value:mill}]:[])],order:'number',descending:true,all:true}):Promise.resolve([]),[api,group,mill,revision]);
+  const batches=useFeed<Doc[]>([],()=>group==='movements'?api.list<Doc>('documents',{filters:[
+    {column:'kind',operator:'in',value:['batch','opening']},{column:'status',operator:'in',value:['sent_to_mill','partial_return','returned']},
+    ...(mill?[{column:'mill_id',value:mill}]:[])],order:'number',descending:true,all:true}).then(rows=>rows.filter(doc=>doc.data.account!=='godown_sarya')):Promise.resolve([]),[api,group,mill,revision]);
   const selection=accounts.length?accountNames[account as keyof typeof accountNames]||'All accounts':
     group==='movements'?[data.mills.find(m=>m.id===mill)?.name||'All mills',batches.data.find(d=>d.id===batch)?.number].filter(Boolean).join(' · '):'';
   const dateError=(!from&&byParty)||!through?'Select both dates.':from>through?'The start date must be on or before the end date.':'';

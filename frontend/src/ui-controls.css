@@ -312,3 +312,5 @@ html[data-locked] body{padding-right:var(--scrollbar,0)}
   #print-slip .slip-qr img{border:1px solid #d9d9d9}
   #print-slip :is(dt,footer,.slip-qr,.slip-title p,small){color:#444}
 }
+
+.opening-link { margin-inline-start:12px; }

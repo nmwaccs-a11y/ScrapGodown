@@ -4,15 +4,16 @@ import { z } from 'zod';
 import { SaveError } from './backend';
 import { useFocusSurface } from './ui-focus';
 import { kgTone } from './tone';
-import { accountNames, displayKg, errorMessage, pkInput, pkStamp, pkUtc, roleNames, weight } from './model';
-import type { Backend, Doc, Lot, Master, Profile, Result } from './model';
+import { accountNames, displayKg, errorMessage, openingNames, pkInput, pkStamp, pkUtc, roleNames, weight } from './model';
+import type { Backend, Doc, Lot, Master, OpeningAccount, Profile, Result } from './model';
 
 export const operationLabels: Record<string,string> = {
   unload:'New scrap slip',finalize:'Finalize tare',charge:'Charge furnace',weigh:'Weigh Danda',issue:'Dispatch Danda',
   return_sarya:'Record Sarya return',draw:'Draw Wire No. 8',send_wire:'Send Wire No. 8',correct_slip:'Correct slip',
+  opening:'Add opening balance',correct_opening:'Correct opening balance',
   master:'Edit master data',invite_staff:'Invite staff',first_admin:'First Admin access',
 };
-export type FormSpec = { operation:string; source?:Doc; master?:{ table:keyof MasterData; entry?:Master } };
+export type FormSpec = { operation:string; source?:Doc; master?:{ table:keyof MasterData; entry?:Master }; opening?:{ account:OpeningAccount; owner?:string } };
 export type Command = { p_key:string; p_operation:string; p_body:Record<string,unknown> };
 export type QueueItem = { doc:Doc; total?:Lot };
 export type MasterData = Record<'suppliers'|'parties'|'scrap_types'|'mills'|'staff',Master[]>;
@@ -41,7 +42,8 @@ const pickers:Record<string,{legend:string;empty:string;total:string}>={
 const pickLimit=100;
 const choose=(label:string)=>z.string('Choose '+label).uuid('Choose '+label);
 const scope=choose('an available record');
-const reason=z.string().trim().min(5,'Enter a reason of at least five characters').max(1000);
+const reasonHint='Enter a reason of at least five characters';
+const reason=z.string(reasonHint).trim().min(5,reasonHint).max(1000);
 const required=(label:string)=>z.string().trim().min(1,'Enter '+label);
 const common={occurred_at:z.string().min(1,'Choose the date and time'),notes:z.string().max(1000)};
 const slip={...common,supplier_id:choose('a supplier'),scrap_type_id:choose('a scrap type'),party_id:scope.optional(),gross:weight('the gross weight')};
@@ -61,10 +63,17 @@ const schemas:Record<string,z.ZodType>={
   draw:z.object({...common,lots:z.array(z.object({id:scope,kg:weight('the Sarya used from each lot')})).min(1,'Select at least one Sarya lot').max(pickLimit),net:weight('the Wire No. 8 produced')}),
   send_wire:z.object({...common,supplier_id:z.string().transform(v=>v||undefined),party_id:scope.optional(),
     kg:weight('the Wire No. 8 sent'),reference:required('a vehicle number').max(120)}),
-  master:z.object({source_id:scope.optional(),table:z.enum(['staff','suppliers','parties','mills','scrap_types']),
+  opening:z.object({...common,account:z.enum(Object.keys(openingNames) as OpeningAccount[],'Choose what this opening balance is for'),
+    supplier_id:choose('a supplier').optional(),party_id:choose('an other party').optional(),mill_id:choose('a mill').optional(),
+    scrap_type_id:choose('a scrap type').optional(),kg:weight('the opening balance'),advance:z.literal(true).optional()}),
+  correct_opening:z.object({...common,source_id:scope,reason,kg:weight('the opening balance',true),advance:z.literal(true).optional()}),
+  master:z.object({occurred_at:z.string().optional(),opening_kg:blankOr('the opening balance'),advance:z.literal(true).optional(),source_id:scope.optional(),table:z.enum(['staff','suppliers','parties','mills','scrap_types']),
     name:required('a name').max(120),active:z.boolean(),loss_pct:percent('the melting loss'),rolling_wastage_pct:percent('the rolling wastage'),role:z.enum(['admin','unloader']).optional(),description:z.string().max(1000)}),
 };
 const masterNames:Record<keyof MasterData,string>={suppliers:'supplier',parties:'other party',scrap_types:'scrap type',mills:'mill',staff:'staff user'};
+type OwnerField='supplier_id'|'party_id'|'mill_id'|'scrap_type_id';
+const openingOwner:Partial<Record<string,OwnerField>>={supplier:'supplier_id',party:'party_id',mill_danda:'mill_id',scrap:'scrap_type_id',furnace_scrap:'scrap_type_id'};
+const masterOpening:Partial<Record<keyof MasterData,OpeningAccount>>={suppliers:'supplier',parties:'party',mills:'mill_danda'};
 const takesPhotos=['unload','weigh','return_sarya','draw'];
 
 function PhotoPreview({file,onRemove}:{file:File;onRemove:()=>void}) {
@@ -78,12 +87,18 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   {closing?:boolean;swapped?:boolean;api:Backend;user:Profile;spec:FormSpec;queues:Record<string,QueueItem[]>;data:MasterData;onClose:()=>void;onSaved:(result:Result)=>void}) {
   const {operation:op,master,source}=spec;
   const editing=op==='correct_slip';
-  const originalTime=editing&&source?new Date(Date.parse(source.occurred_at)+5*3600_000).toISOString().slice(0,19):undefined;
+  const fixing=op==='correct_opening';
+  // A new supplier, party or mill can be saved together with its opening balance.
+  const newAccount=master&&!master.entry?masterOpening[master.table]:undefined;
+  const originalTime=(editing||fixing)&&source?new Date(Date.parse(source.occurred_at)+5*3600_000).toISOString().slice(0,19):undefined;
   const [form,setForm]=useState<Record<string,string>>({
     occurred_at:originalTime??pkInput(),
-    notes:editing?String(source?.data.notes??''):'', reference:'',
+    notes:editing||fixing?String(source?.data.notes??''):'', reference:'',
     source_id:source?.id??master?.entry?.id??'', supplier_id:source?.supplier_id??'',scrap_type_id:source?.scrap_type_id??'',party_id:source?.party_id??'',
     gross:editing?String(source?.data.gross??''):'',tare:editing?String(source?.data.tare??''):'',
+    kg:fixing?String(Math.abs(Number(source?.data.kg))):'',advance:fixing&&Number(source?.data.kg)<0?'yes':'',
+    account:spec.opening?.account??'',opening_date:(originalTime??pkInput()).slice(0,10),
+    ...(spec.opening?.owner?{[openingOwner[spec.opening.account]!]:spec.opening.owner}:{}),
     name:master?.entry?.name??'',loss_pct:master?.entry?.loss_pct?.toString()??'',description:master?.entry?.description??'',rolling_wastage_pct:user.role==='admin'?String(master?.entry?.rolling_wastage_pct??'0'):'',role:master?.entry?.role??'unloader',
   });
   const [active,setActive]=useState(master?.entry?.active??true);
@@ -106,7 +121,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const using=(item:QueueItem)=>op==='draw'?drawn[item.doc.id]??available(item).toFixed(3):String(available(item));
   const grams=(kg:number)=>Math.round(kg*1000)/1000;
   const input=grams(picked.reduce((total,item)=>total+(Number(using(item))||0),0));
-  const loss=op!=='charge'?0:picked.reduce((total,item)=>total+Number(item.doc.data.net)*
+  const loss=op!=='charge'?0:picked.reduce((total,item)=>total+available(item)*
     Number(data.scrap_types.find(type=>type.id===item.doc.scrap_type_id)?.loss_pct??0)/100,0);
   const currentDoc=current?.doc??source;
   const relevantGross=op==='finalize'?currentDoc?.data.gross:form.gross;
@@ -125,9 +140,24 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const issuingMill=data.mills.find(mill=>mill.id===form.mill_id);
   const rollingPct=op==='issue'?issuingMill?.rolling_wastage_pct:currentDoc?.data.rolling_wastage_pct;
 
+  const openingFor=(newAccount??(fixing?source?.data.account:op==='opening'?form.account:'')) as OpeningAccount|'';
+  const ownerField=openingOwner[openingFor];
+  const isAccount=openingFor==='supplier'||openingFor==='party';
+  const [dated,setDated]=useState(fixing);
+  const firstOwner=op==='opening'&&ownerField&&ownerField!=='scrap_type_id'?form[ownerField]:'';
+  // Suggest the day of the first record, because an opening has to come before it.
+  useEffect(()=>{
+    if(op!=='opening'||dated||!openingFor)return;
+    let live=true;
+    const field=ownerField!=='scrap_type_id'?ownerField:undefined;
+    const search=field&&!firstOwner?Promise.resolve([]):api.list<Doc>('documents',{filters:field?[{column:field,value:firstOwner}]:[],order:'occurred_at',limit:1});
+    search.then(([doc])=>{if(live)setForm(old=>({...old,opening_date:(doc?new Date(Date.parse(doc.occurred_at)+5*3600_000).toISOString():pkInput()).slice(0,10)}));}).catch(()=>{});
+    return()=>{live=false;};
+  },[api,op,dated,openingFor,ownerField,firstOwner]);
+
   function pick(ids:string[]) {setSelected(ids);setMessage('');}
   function change(field:string,value:string) {
-    setForm(old=>({...old,[field]:value}));if(field==='tare')setChoosingSlip(false);setMessage('');
+    setForm(old=>({...old,[field]:value}));if(field==='tare')setChoosingSlip(false);if(field==='opening_date')setDated(true);setMessage('');
   }
   function addPhotos(files:File[]) {
     if(!files.length)return;
@@ -146,9 +176,17 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
     if(!command) {
       const tare=op==='unload'?form.tare?.trim():form.tare;
       if(op==='send_wire'&&!form.supplier_id&&!form.party_id){setMessage('Choose who the wire goes to');return;}
-      const validation=schemas[op].safeParse({...form,tare,confirm_pre_tare:slipChoice==='pre_tare',slip_ids:selected,active,
+      const starting=op==='opening'||Boolean(newAccount&&form.opening_kg?.trim()&&Number(form.opening_kg)!==0);
+      if(op==='opening'&&ownerField&&!form[ownerField]) {
+        setMessage('Choose '+({supplier_id:'a supplier',party_id:'an other party',mill_id:'a mill',scrap_type_id:'a scrap type'})[ownerField]);return;
+      }
+      if((starting||fixing)&&!form.opening_date){setMessage('Choose the opening date');return;}
+      const owner=(field:OwnerField)=>op!=='opening'||field===ownerField?form[field]:undefined;
+      const validation=schemas[op].safeParse({...form,...(starting||fixing?{occurred_at:form.opening_date+'T00:00'}:master?{occurred_at:undefined}:{}),
+        opening_kg:starting?form.opening_kg:undefined,advance:(starting||fixing)&&isAccount&&form.advance?true:undefined,
+        supplier_id:owner('supplier_id'),mill_id:owner('mill_id'),scrap_type_id:owner('scrap_type_id'),tare,confirm_pre_tare:slipChoice==='pre_tare',slip_ids:selected,active,
         source_ids:picked.map(item=>item.doc.id),lots:picked.map(item=>({id:item.doc.id,kg:using(item)})),
-        source_id:form.source_id||undefined,party_id:form.party_id||undefined,table:master?.table});
+        source_id:form.source_id||undefined,party_id:owner('party_id')||undefined,table:master?.table});
       if(!validation.success){setMessage(validation.error.issues[0]?.message??'Check the form');return;}
       if(master?.table==='staff'&&!form.source_id){setMessage('Invite an Auth user or enter their existing Auth user ID.');return;}
       if(master?.table==='scrap_types'&&!form.loss_pct.trim()){setMessage('Enter the default melting loss percentage.');return;}
@@ -157,7 +195,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
       const body=validation.data as Record<string,unknown>;
       if(editing&&!preTare&&!body.tare){setMessage('Enter the tare weight in kg, such as 1200.5');return;}
       if(preTare)delete body.tare;
-      if(editing&&body.occurred_at===originalTime)delete body.occurred_at;
+      if(editing&&body.occurred_at===originalTime||fixing&&form.opening_date===originalTime?.slice(0,10))delete body.occurred_at;
       if(body.occurred_at) {
         const stamp=Date.parse(String(body.occurred_at)+'+05:00');
         if(!Number.isFinite(stamp)){setMessage('Enter a valid date and time.');return;}
@@ -202,6 +240,15 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
   const select=(label:string,field:string,entries:{id:string;name:string}[])=><label className="field" key={field}><span>{label}</span>
     <select value={form[field]??''} onChange={e=>change(field,e.target.value)}><option value="">Select {label.toLowerCase()}</option>
       {entries.map(entry=><option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>;
+  const openingFields=(field:string,label:string)=><>
+    {numeric(label,field)}
+    {isAccount&&<label className="field"><span>Balance type</span><select value={form.advance} onChange={e=>change('advance',e.target.value)}>
+      <option value="">We still owe them wire</option><option value="yes">We already sent them extra wire</option></select></label>}
+    {text('Opening date','opening_date','','date')}
+    <p className="field-help">{openingFor==='mill_danda'?'The Danda lying at the mill at the start of this day, not yet returned as Sarya.':
+      isAccount?'The material balance at the start of this day, before any slips or wire recorded in the app.':
+      'The stock at the start of this day. Leave out anything already recorded in the app.'}</p>
+  </>;
   return <div className="overlay" data-closing={closing||undefined} data-swap={swapped||undefined} inert={closing} onClick={()=>!saving&&onClose()}><section ref={dialogFocus} className="dialog operation-dialog" role="dialog" aria-modal="true" aria-labelledby="form-title" aria-busy={saving} tabIndex={-1} onClick={e=>e.stopPropagation()}>
     <header className="dialog-head"><div><h2 id="form-title">
       {master?(master.entry?'Edit ':'Add ')+masterNames[master.table]:operationLabels[op]}</h2></div>
@@ -222,7 +269,8 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
             <button type="button" className="text-button" onClick={()=>pick(picked.length?[]:choices.slice(0,pickLimit).map(item=>item.doc.id))}>{picked.length?'Clear':choices.length>pickLimit?'Select first '+pickLimit:'Select all'}</button></div>}
           {choices.map(item=>{const {doc}=item;const checked=selected.includes(doc.id);return <div key={doc.id} className="pick-row"><label className="check-row">
             <input type="checkbox" checked={checked} onChange={e=>pick(e.target.checked?[...selected,doc.id]:selected.filter(id=>id!==doc.id))}/>
-            <span><strong>{doc.number}</strong><small>{op==='charge'?String(doc.data.scrap_type)+' · '+String(doc.data.supplier):
+            <span><strong>{doc.number}</strong><small>{op==='charge'?String(doc.data.scrap_type)+' · '+String(doc.data.supplier??'Opening balance'):
+              doc.kind==='opening'?'Opening balance':
               op==='draw'?[doc.data.source_number,doc.data.reference].filter(Boolean).join(' · '):pkStamp(doc.occurred_at)}</small></span><b>{displayKg(available(item))} kg</b>
           </label>{op==='draw'&&checked&&<label className="pick-weight"><span>Sarya used<span className="sr-only"> from {doc.number}</span></span>
             <div className="weight-input"><input inputMode="decimal" value={using(item)} onChange={e=>{const {value}=e.target;setDrawn(old=>({...old,[doc.id]:value}));setMessage('');}}/><span>kg</span></div></label>}</div>;})}
@@ -230,6 +278,18 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
           {!!picked.length&&<div className="form-hint">{picker.total} <strong>{displayKg(input)} kg</strong></div>}
           {op==='charge'&&!!picked.length&&<div className="form-hint">Expected Danda <strong>{displayKg(input-Math.round(loss*1000)/1000)} kg</strong></div>}
         </>}
+        {op==='opening'&&<>
+          <label className="field"><span>Opening balance for</span><select value={form.account} onChange={e=>change('account',e.target.value)}><option value="">Select an account or stock</option>
+            <optgroup label="Accounts">{(['supplier','party','mill_danda'] as const).map(id=><option key={id} value={id}>{openingNames[id]}</option>)}</optgroup>
+            <optgroup label="Godown stock">{(['scrap','furnace_scrap','godown_danda','godown_sarya','finished_wire'] as const).map(id=><option key={id} value={id}>{openingNames[id]}</option>)}</optgroup></select></label>
+          {ownerField==='supplier_id'&&select('Supplier','supplier_id',data.suppliers)}
+          {ownerField==='party_id'&&select('Other party','party_id',data.parties)}
+          {ownerField==='mill_id'&&select('Mill','mill_id',data.mills)}
+          {ownerField==='scrap_type_id'&&select('Scrap type','scrap_type_id',data.scrap_types)}
+          {openingFor&&openingFields('kg',isAccount?'Balance':'Weight')}
+        </>}
+        {fixing&&<><div className="form-hint">{openingNames[openingFor as OpeningAccount]} <strong>{String(source?.data.supplier??source?.data.party??source?.data.mill_name??source?.data.scrap_type??'')}</strong></div>
+          {openingFields('kg','Correct balance')}<p className="field-help">Enter 0 to remove this opening balance.</p></>}
         {op==='weigh'&&<>{numeric('Actual weighed Danda','actual_danda')}
           {currentDoc&&<div className="form-hint">Expected Danda <strong>{displayKg(expected)} kg</strong></div>}
           {currentDoc&&actual!==null&&Number.isFinite(actual)&&<>
@@ -258,7 +318,7 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
           {remaining>0&&<button type="button" className="text-button" onClick={()=>change('rolling_loss',String(unaccounted))}>Last return: record the rest as wastage</button>}</div>}
         {op==='draw'&&<>{numeric('Wire No. 8 produced','net')}
           {!!picked.length&&form.net&&Number.isFinite(Number(form.net))&&<div className="form-hint">Drawing loss <strong data-tone={kgTone('red',grams(input-Number(form.net)))}>{displayKg(grams(input-Number(form.net)))} kg</strong></div>}</>}
-        {editing&&<label className="field"><span>Reason for correction</span><textarea value={form.reason??''} onChange={e=>change('reason',e.target.value)} maxLength={1000}/></label>}
+        {(editing||fixing)&&<label className="field"><span>Reason for correction</span><textarea value={form.reason??''} onChange={e=>change('reason',e.target.value)} maxLength={1000}/></label>}
         {master&&<>{text('Name','name')}
           {master.table==='scrap_types'&&<>{text('Default melting loss (%)','loss_pct','0.000')}
             <label className="field"><span>Description</span><textarea value={form.description} onChange={e=>change('description',e.target.value)} maxLength={1000}/></label></>}
@@ -268,10 +328,11 @@ export function OperationForm({api,user,spec,queues,data,onClose,onSaved,closing
               onClick={()=>void invite()} disabled={inviting||!form.email}>{inviting?'Contacting Auth…':'Invite or find Auth user'}</button>{text('Auth user ID','source_id')}</>}
             {select('Role','role',Object.entries(roleNames).map(([id,name])=>({id,name})))}
           </>}
+          {newAccount&&openingFields('opening_kg',newAccount==='mill_danda'?'Opening Danda at the mill (optional)':'Opening balance (optional)')}
           <label className="checkbox"><input type="checkbox" checked={active} onChange={e=>setActive(e.target.checked)}/> Active</label>
         </>}
         {!master&&op!=='finalize'&&<>
-          {text('Date and time (Karachi)','occurred_at','','datetime-local')}
+          {op!=='opening'&&!fixing&&text('Date and time (Karachi)','occurred_at','','datetime-local')}
           <label className="field"><span>Notes (optional)</span><textarea value={form.notes} onChange={e=>change('notes',e.target.value)} maxLength={1000}/></label>
         </>}
         {takesPhotos.includes(op)&&<div className="evidence-picker">

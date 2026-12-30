@@ -14,6 +14,7 @@ browser ── publishable key + staff login ──> public        read-only tab
 - **Writes** have one entry point, `record_operation(key, operation, body)`. No API role can insert, update or delete a table row directly. Each call is atomic, serialized and safe to retry with the same key.
 - **Several sources** fit in one record: `charge` takes `slip_ids`, `issue` takes `source_ids` and `draw` takes `lots` with a weight for each. Every batch and lot keeps its own balance and movements. `issue` and `draw` still accept a single `source_id`.
 - **Wire** leaves through `send_wire`, which allocates the oldest drawings available at that time and links to each of them.
+- **Opening balances** are documents of kind `opening`, saved through `opening`, `correct_opening` or, for a new account, `master` with `opening_kg`. Opening stock is a normal lot, so `custody_private.source` accepts it wherever its material is used. Movements whose entry starts with `Opening balance` are left out of production and intake.
 - **Reports** are `operation_report` and `ledger_report`. The register uses `search_documents`. `verify_slip` checks a printed slip's seal.
 
 ## Security rules
@@ -23,7 +24,7 @@ browser ── publishable key + staff login ──> public        read-only tab
 | Nothing is readable or callable without a staff login | No grants to `anon`; RLS on every table |
 | Sign-out and deactivation apply at once, before the token expires | `custody_api.staff_role()` checks the staff record and the login session |
 | Accounts exist by invitation only, even if public sign-up is enabled in Auth | Trigger on `auth.users`; invitations last ten minutes, work once and are limited to 20 an hour per Admin |
-| Only Admins manage staff, create masters or change wastage | `custody_private.apply_operation` |
+| Only Admins manage staff, create masters, enter opening balances or change wastage | `custody_private.apply_operation` |
 | Audit entries, stock movements, signed slips and links cannot be edited or deleted | Triggers that apply to every role, including the database owner |
 | A leaked service key cannot read or change operational data | All `service_role` grants are revoked |
 | Commands accept only known fields, up to 32 KB, dated from 2000 to one hour ahead | `custody_api.record_operation` |

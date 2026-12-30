@@ -26,7 +26,7 @@ const nav = [
 type Page = typeof nav[number][0];
 const kinds:Partial<Record<Page,Kind[]>> = {slips:['slip'],production:['batch','weigh','draw','wire'],mills:['batch','issue','sarya']};
 const registerNames:Record<Kind,string>={slip:'Scrap slips',batch:'Furnace batches',weigh:'Danda weighings',
-  issue:'Danda dispatches',sarya:'Sarya returns',draw:'Wire drawings',wire:'Wire dispatches'};
+  issue:'Danda dispatches',sarya:'Sarya returns',draw:'Wire drawings',wire:'Wire dispatches',opening:'Opening balances'};
 const actions:Partial<Record<Page,string[]>> = {
   overview:['unload','charge'],slips:['unload','finalize'],production:['charge','weigh','draw','send_wire'],mills:['issue','return_sarya'],
 };
@@ -311,7 +311,7 @@ export function Workspace({api,user,onLogout}:{api:Backend;user:Profile;onLogout
     {compactRail&&railHint&&<div className="rail-hint" aria-hidden="true" style={{top:railHint.top,left:railHint.left}}>{railHint.label}</div>}
     {notice&&<div className="toast" role="status" data-failed={notice.failed||undefined} data-closing={noticeClosing||undefined}>{notice.failed?<AlertCircle size={18} aria-hidden="true"/>:<CheckCircle2 size={18} aria-hidden="true"/>}<span>{notice.text}</span><button aria-label="Dismiss message" onClick={()=>setToast(undefined)}><X size={16}/></button></div>}
     <div className="dim sheet-dim" data-open={Boolean(form||detail)||undefined} aria-hidden="true"/>
-    {sheet&&'detail' in sheet&&sheet.detail&&<DocumentDetail key={sheet.detail.id} api={api} doc={sheet.detail} {...sheetMotion} scan={scan?.id===sheet.detail.id?scan:undefined} onClose={closeDetail}
+    {sheet&&'detail' in sheet&&sheet.detail&&<DocumentDetail key={sheet.detail.id} api={api} admin={user.role==='admin'} doc={sheet.detail} {...sheetMotion} scan={scan?.id===sheet.detail.id?scan:undefined} onClose={closeDetail}
       onOpen={controls.open} onAction={operation=>setForm({operation,source:sheet.detail})}/>}
     {sheet&&'form' in sheet&&sheet.form&&<OperationForm key={sheetKey} api={api} user={user} spec={sheet.form} queues={queues.data} data={master.data} {...sheetMotion}
       onClose={()=>setForm(undefined)} onSaved={reply=>saved(reply,sheet.form.operation)}/>}
